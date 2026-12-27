@@ -14,3 +14,4 @@ docs/答辩PPT/
 backup/space_numbers_before_*.json
 backup/zone_codes_before_*.json
 backup/zone_floors_before_*.json
+backup/reservation_hold_before_*.json

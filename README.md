@@ -88,3 +88,7 @@ python server/app.py
 - 保留 `/api/` 和完整 `space_no` 参数仅用于旧命令行测试兼容，网页使用独立标签页凭证及 `space_sequence`。
 
 历史数据库升级应按结构顺序运行 `migrate_layout.py`、`migrate_zone_codes.py`、`migrate_zone_floors.py`，旧编号需规范化时再运行 `migrate_space_numbers.py`；先备份，按每个脚本的冲突提示处理。全新安装使用 `init_db.py`，不要用初始化覆盖正在使用的数据库。
+
+### 预约入场时限
+
+所有新预约统一保留30分钟，预约时只选择车辆，页面提示30分钟内入场。接口忽略旧的 `hold_minutes` 参数，数据库过程也固定使用30分钟；已存在预约的截止时间不追溯更改。已有数据库运行 `python server/migrate_reservation_hold.py` 后重启后端。

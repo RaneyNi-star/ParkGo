@@ -540,12 +540,8 @@ BEGIN
     END;
 
     SET p_res_id = NULL, p_code = 0, p_msg = '';
-    IF p_hold_minutes IS NULL THEN
-        SET p_hold_minutes = 60;
-    END IF;
-    IF p_hold_minutes < 15 OR p_hold_minutes > 240 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '预约保留时长需在 15~240 分钟之间';
-    END IF;
+    -- Keep the legacy parameter for existing callers; all new reservations expire in 30 minutes.
+    SET p_hold_minutes = 30;
 
     START TRANSACTION;
 

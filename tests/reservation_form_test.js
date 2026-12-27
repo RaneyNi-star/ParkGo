@@ -1,0 +1,6 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../web/js/app.js'),'utf8');
+let modal,body;
+const ctx=vm.createContext({state:{spaces:[{space_id:1,space_no:'A01',zone_name:'A区',floor_level:0,space_type:'normal',hourly_rate:5}],vehicles:[{vehicle_id:3,vehicle_type:'normal',plate_no:'测试',brand:''}],myRes:[]},$:()=>({value:'3'}),esc:String,money:String,floorLabel:String,privateText:String,SPACE_TYPE:{normal:'普通'},VEH_TYPE:{normal:'普通'},showNotice:()=>{},switchTab:()=>{},openModal:o=>{modal=o;},api:async(url,options)=>{body=options.body;return{res_id:12};},closeModal:()=>{},refreshSpaces:()=>{},refreshCredit:()=>{}});
+vm.runInContext(source.slice(source.indexOf('async function openReserveModal('),source.indexOf('async function openOccupyModal(')),ctx);
+(async()=>{await vm.runInContext('openReserveModal(1)',ctx);assert(modal.body.includes('30 分钟内入场'));assert(!modal.body.includes('name="hold"'));await modal.onOk();assert(!('hold_minutes' in body));console.log('PASS: 30-minute entry reminder, no duration selector or client duration parameter');})().catch(e=>{console.error(e);process.exitCode=1;});
