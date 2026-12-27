@@ -616,3 +616,11 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14.5px; }
   .ai-panel { bottom: 72px; }
   .ai-panel.below { top: 72px; }
 }
+
+/* Centered, dismissible notices keep the underlying edit form intact. */
+.notice-dialog { width: min(420px, calc(100vw - 40px)); margin: auto; padding: 26px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: #fff; box-shadow: 0 24px 80px rgba(10,30,45,.25); }
+.notice-dialog::backdrop { background: rgba(9,27,44,.4); }
+.notice-dialog h3 { font-size: 18px; margin-bottom: 14px; }
+.notice-dialog.error h3 { color: #b03a31; }
+.notice-dialog p { line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice-actions { display: flex; justify-content: flex-end; margin-top: 22px; }

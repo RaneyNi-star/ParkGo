@@ -172,13 +172,26 @@ async function api(path, { method = 'GET', body = null, silent = false } = {}) {
 }
 
 /* ---------------------------- Toast ---------------------------- */
-function toast(msg, type = 'success', ms = 3200) {
-  const root = $('#toastRoot');
-  const el = document.createElement('div');
-  el.className = 'toast ' + type;
-  el.innerHTML = '<span class="dot"></span><span class="t-msg">' + esc(msg) + '</span>';
-  root.appendChild(el);
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, ms);
+const noticeQueue = [];
+let noticeOpen = false;
+function toast(msg, type = 'success') {
+  noticeQueue.push({msg, type});
+  showNextNotice();
+}
+function showNextNotice() {
+  if (noticeOpen || !noticeQueue.length) return;
+  noticeOpen = true;
+  const {msg, type} = noticeQueue.shift();
+  const dialog = document.createElement('dialog');
+  dialog.className = 'notice-dialog ' + type;
+  dialog.setAttribute('role', 'alertdialog');
+  dialog.setAttribute('aria-label', type === 'error' ? '操作失败' : type === 'warn' ? '提示' : '操作提示');
+  dialog.innerHTML = '<h3>' + (type === 'error' ? '操作失败' : type === 'warn' ? '请注意' : '操作提示') + '</h3><p>' + esc(msg) + '</p><div class="notice-actions"><button type="button" class="btn primary">确定</button></div>';
+  dialog.querySelector('button').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
+  dialog.addEventListener('close', () => { dialog.remove(); noticeOpen = false; showNextNotice(); }, {once:true});
+  document.body.appendChild(dialog);
+  dialog.showModal();
 }
 
 /* ---------------------------- Modal ---------------------------- */
@@ -1760,8 +1773,6 @@ function loadAdminDashboardSafe() { loadDashboard().catch(() => {}); }
     $$('[data-demo]').forEach(button => { button.hidden = (button.dataset.demo === 'admin') !== admin; });
     $('#otherPortalLink').href = admin ? '/owner/' : '/admin/';
     $('#otherPortalLink').textContent = admin ? '打开车主端 ↗' : '打开管理员端 ↗';
-    $('#portalTopLink').href = admin ? '/owner/' : '/admin/';
-    $('#portalTopLink').textContent = admin ? '车主端 ↗' : '管理员端 ↗';
   }
   window.NAV = NAV;
   window.switchTab = switchTab;

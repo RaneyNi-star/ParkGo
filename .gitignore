@@ -11,3 +11,4 @@ backup/backups/
 backup/layout_before_*.json
 *.log
 docs/答辩PPT/
+backup/space_numbers_before_*.json

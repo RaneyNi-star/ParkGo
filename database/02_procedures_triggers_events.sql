@@ -1035,7 +1035,8 @@ CREATE PROCEDURE sp_create_space(
 )
 BEGIN
     DECLARE v_err VARCHAR(500);
-    DECLARE v_no  VARCHAR(10);
+    DECLARE v_no  VARCHAR(20);
+    DECLARE v_digits VARCHAR(10);
     DECLARE v_id  INT UNSIGNED;
     DECLARE v_cnt INT;
 
@@ -1067,6 +1068,14 @@ BEGIN
     SET v_no = UPPER(TRIM(p_space_no));
     IF v_no IS NULL OR v_no = '' OR CHAR_LENGTH(v_no) > 10 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '车位编号不能为空且不超过 10 个字符';
+    END IF;
+    IF v_no REGEXP '[0-9]+$' THEN
+        SET v_digits = CAST(CAST(REGEXP_SUBSTR(v_no, '[0-9]+$') AS UNSIGNED) AS CHAR);
+        SET v_no = CONCAT(REGEXP_REPLACE(v_no, '[0-9]+$', ''),
+                          LPAD(v_digits, GREATEST(2, CHAR_LENGTH(v_digits)), '0'));
+    END IF;
+    IF CHAR_LENGTH(v_no) > 10 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '规范化后的车位编号不能超过10个字符';
     END IF;
     SELECT COUNT(*) INTO v_cnt FROM parking_zone WHERE zone_id = p_zone_id;
     IF v_cnt = 0 THEN
@@ -1103,7 +1112,8 @@ CREATE PROCEDURE sp_update_space(
 BEGIN
     DECLARE v_err        VARCHAR(500);
     DECLARE v_old_status VARCHAR(20);
-    DECLARE v_no         VARCHAR(10);
+    DECLARE v_no         VARCHAR(20);
+    DECLARE v_digits VARCHAR(10);
     DECLARE v_cnt        INT;
 
     DECLARE EXIT HANDLER FOR 1062
@@ -1145,6 +1155,14 @@ BEGIN
     SET v_no = UPPER(TRIM(p_space_no));
     IF v_no IS NULL OR v_no = '' OR CHAR_LENGTH(v_no) > 10 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '车位编号不能为空且不超过 10 个字符';
+    END IF;
+    IF v_no REGEXP '[0-9]+$' THEN
+        SET v_digits = CAST(CAST(REGEXP_SUBSTR(v_no, '[0-9]+$') AS UNSIGNED) AS CHAR);
+        SET v_no = CONCAT(REGEXP_REPLACE(v_no, '[0-9]+$', ''),
+                          LPAD(v_digits, GREATEST(2, CHAR_LENGTH(v_digits)), '0'));
+    END IF;
+    IF CHAR_LENGTH(v_no) > 10 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '规范化后的车位编号不能超过10个字符';
     END IF;
     SELECT COUNT(*) INTO v_cnt FROM parking_zone WHERE zone_id = p_zone_id;
     IF v_cnt = 0 THEN
