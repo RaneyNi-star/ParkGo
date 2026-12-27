@@ -74,11 +74,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     shot(page, "01_login.png")
 
-    # ---------- 2. 车主 user4 登录（无待使用预约，可走完整流程） ----------
-    step("车主 user4 登录")
+    # ---------- 2. 车主 user4 登录（默认进入智能推荐，再看详细车位走完整流程） ----------
+    step("车主 user4 登录（默认智能推荐）")
     page.fill("#loginUsername", "user4")
     page.fill("#loginPassword", "123456")
     page.click("#loginForm button[type=submit]")
+    page.wait_for_selector(".rec-hero, .rec-pending, .rec-empty", timeout=8000)
+    page.wait_for_timeout(700)
+    shot(page, "02_owner_recommend.png")
+    step("切换到“车位总览”查看详细车位")
+    page.locator('.nav-item[data-tab="spaces"]').click()
     page.wait_for_selector(".space-grid .space", timeout=8000)
     page.wait_for_timeout(600)
     tile_count = page.locator(".space-grid .space").count()

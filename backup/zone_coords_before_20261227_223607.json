@@ -1,0 +1,38 @@
+{
+  "zones": [
+    {
+      "zone_id": 1,
+      "zone_name": "A区·东门地面停车场",
+      "location_desc": "东门入口旁，近第一教学楼",
+      "created_at": "2026-12-25 11:14:07",
+      "zone_code": "A",
+      "floor_level": 0
+    },
+    {
+      "zone_id": 2,
+      "zone_name": "B区·新能源充电专区",
+      "location_desc": "西门南侧，配 10 个充电桩",
+      "created_at": "2026-12-25 11:14:07",
+      "zone_code": "B",
+      "floor_level": 0
+    },
+    {
+      "zone_id": 3,
+      "zone_name": "C区·地下车库",
+      "location_desc": "图书馆地下负一层",
+      "created_at": "2026-12-25 11:14:07",
+      "zone_code": "C",
+      "floor_level": -1
+    },
+    {
+      "zone_id": 4,
+      "zone_name": "D区·临时停车区",
+      "location_desc": "南门访客通道旁",
+      "created_at": "2026-12-25 11:14:07",
+      "zone_code": "D",
+      "floor_level": 0
+    }
+  ],
+  "sp_create_zone": "CREATE DEFINER=`root`@`localhost` PROCEDURE `sp_create_zone`(\n    IN  p_zone_name     VARCHAR(30),\n    IN  p_location_desc VARCHAR(100),\n    IN  p_floor_level SMALLINT,\n    OUT p_zone_id       INT UNSIGNED,\n    OUT p_code          INT,\n    OUT p_msg           VARCHAR(200)\n)\nBEGIN\n    DECLARE v_err VARCHAR(500);\n    DECLARE v_id  INT UNSIGNED;\n\n    DECLARE EXIT HANDLER FOR 1062\n    BEGIN\n        ROLLBACK;\n        SET p_zone_id = NULL, p_code = 1, p_msg = '区域名称或区域标识已存在';\n    END;\n    DECLARE EXIT HANDLER FOR SQLSTATE '45000'\n    BEGIN\n        ROLLBACK;\n        GET STACKED DIAGNOSTICS CONDITION 1 v_err = MESSAGE_TEXT;\n        SET p_zone_id = NULL, p_code = 1, p_msg = v_err;\n    END;\n    DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    BEGIN\n        ROLLBACK;\n        GET STACKED DIAGNOSTICS CONDITION 1 v_err = MESSAGE_TEXT;\n        SET p_zone_id = NULL, p_code = -1, p_msg = CONCAT('新增区域失败：', v_err);\n    END;\n\n    SET p_zone_id = NULL, p_code = 0, p_msg = '';\n    IF p_floor_level IS NULL OR p_floor_level < -20 OR p_floor_level > 100 THEN\n        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域楼层必须在-20到100之间';\n    END IF;\n    START TRANSACTION;\n    IF p_zone_name IS NULL OR CHAR_LENGTH(TRIM(p_zone_name)) = 0 THEN\n        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域名称不能为空';\n    END IF;\n    INSERT INTO parking_zone(zone_name, location_desc, floor_level)\n    VALUES (TRIM(p_zone_name), IFNULL(TRIM(p_location_desc), ''), p_floor_level);\n    SET v_id = LAST_INSERT_ID();\n    UPDATE parking_zone SET zone_code = IFNULL(NULLIF(REPLACE(IFNULL(REGEXP_SUBSTR(UPPER(TRIM(p_zone_name)), '^[A-Z]{1,8}区'), ''), '区', ''), ''), CONCAT('Z', CONV(v_id,10,36))) WHERE zone_id=v_id;\n    COMMIT;\n    SET p_zone_id = v_id, p_code = 0, p_msg = '区域已新增';\nEND",
+  "sp_update_zone": "CREATE DEFINER=`root`@`localhost` PROCEDURE `sp_update_zone`(\n    IN  p_zone_id       INT UNSIGNED,\n    IN  p_zone_name     VARCHAR(30),\n    IN  p_location_desc VARCHAR(100),\n    IN  p_floor_level SMALLINT,\n    OUT p_code          INT,\n    OUT p_msg           VARCHAR(200)\n)\nBEGIN\n    DECLARE v_err VARCHAR(500);\n    DECLARE v_cnt INT;\n    DECLARE v_floor SMALLINT;\n\n    DECLARE EXIT HANDLER FOR 1062\n    BEGIN\n        ROLLBACK;\n        SET p_code = 1, p_msg = '区域名称已存在';\n    END;\n    DECLARE EXIT HANDLER FOR SQLSTATE '45000'\n    BEGIN\n        ROLLBACK;\n        GET STACKED DIAGNOSTICS CONDITION 1 v_err = MESSAGE_TEXT;\n        SET p_code = 1, p_msg = v_err;\n    END;\n    DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    BEGIN\n        ROLLBACK;\n        GET STACKED DIAGNOSTICS CONDITION 1 v_err = MESSAGE_TEXT;\n        SET p_code = -1, p_msg = CONCAT('修改区域失败：', v_err);\n    END;\n\n    SET p_code = 0, p_msg = '';\n    IF p_floor_level IS NULL OR p_floor_level < -20 OR p_floor_level > 100 THEN\n        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域楼层必须在-20到100之间';\n    END IF;\n    START TRANSACTION;\n    IF p_zone_name IS NULL OR CHAR_LENGTH(TRIM(p_zone_name)) = 0 THEN\n        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域名称不能为空';\n    END IF;\n    SELECT floor_level INTO v_floor FROM parking_zone WHERE zone_id=p_zone_id FOR UPDATE;\n    IF v_floor IS NULL THEN\n        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域不存在';\n    END IF;\n    IF v_floor <> p_floor_level THEN\n        SELECT COUNT(*) INTO v_cnt FROM parking_space WHERE zone_id=p_zone_id AND status IN ('reserved','occupied');\n        IF v_cnt>0 THEN\n            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域存在已预约或占用车位，暂不能修改楼层';\n        END IF;\n    END IF;\n    UPDATE parking_zone\n       SET zone_name = TRIM(p_zone_name), location_desc = IFNULL(TRIM(p_location_desc), ''), floor_level=p_floor_level\n     WHERE zone_id = p_zone_id;\n    IF ROW_COUNT() = 0 THEN\n        SELECT COUNT(*) INTO v_cnt FROM parking_zone WHERE zone_id = p_zone_id;\n        IF v_cnt = 0 THEN\n            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域不存在';\n        END IF;\n    END IF;\n    UPDATE parking_space SET floor_level=p_floor_level, version=version+1 WHERE zone_id=p_zone_id AND floor_level<>p_floor_level;\n    COMMIT;\n    SET p_code = 0, p_msg = '区域已更新';\nEND"
+}

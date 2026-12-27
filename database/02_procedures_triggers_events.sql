@@ -36,6 +36,7 @@ DROP PROCEDURE IF EXISTS sp_delete_vehicle;
 DROP PROCEDURE IF EXISTS sp_create_zone;
 DROP PROCEDURE IF EXISTS sp_update_zone;
 DROP PROCEDURE IF EXISTS sp_delete_zone;
+DROP PROCEDURE IF EXISTS sp_set_zone_coords;
 DROP PROCEDURE IF EXISTS sp_create_space;
 DROP PROCEDURE IF EXISTS sp_update_space;
 DROP PROCEDURE IF EXISTS sp_delete_space;
@@ -1039,6 +1040,51 @@ BEGIN
     DELETE FROM parking_zone WHERE zone_id = p_zone_id;
     COMMIT;
     SET p_code = 0, p_msg = '区域已删除';
+END$$
+
+-- 9.1) 区域地图坐标：设置或清除区域经纬度（新增停车场只需填坐标即可落在地图上）
+CREATE PROCEDURE sp_set_zone_coords(
+    IN  p_zone_id INT UNSIGNED,
+    IN  p_lng     DECIMAL(10,7),
+    IN  p_lat     DECIMAL(10,7),
+    OUT p_code    INT,
+    OUT p_msg     VARCHAR(200)
+)
+BEGIN
+    DECLARE v_err VARCHAR(500);
+    DECLARE v_zid INT UNSIGNED;
+
+    DECLARE EXIT HANDLER FOR SQLSTATE '45000'
+    BEGIN
+        ROLLBACK;
+        GET STACKED DIAGNOSTICS CONDITION 1 v_err = MESSAGE_TEXT;
+        SET p_code = 1, p_msg = v_err;
+    END;
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        GET STACKED DIAGNOSTICS CONDITION 1 v_err = MESSAGE_TEXT;
+        SET p_code = -1, p_msg = CONCAT('设置区域坐标失败：', v_err);
+    END;
+
+    SET p_code = 0, p_msg = '';
+    IF (p_lng IS NULL) <> (p_lat IS NULL) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '经度和纬度必须同时填写或同时清空';
+    END IF;
+    IF p_lng IS NOT NULL AND (p_lng < -180 OR p_lng > 180) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '经度必须在 -180 到 180 之间';
+    END IF;
+    IF p_lat IS NOT NULL AND (p_lat < -90 OR p_lat > 90) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '纬度必须在 -90 到 90 之间';
+    END IF;
+    START TRANSACTION;
+    SELECT zone_id INTO v_zid FROM parking_zone WHERE zone_id = p_zone_id FOR UPDATE;
+    IF v_zid IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域不存在';
+    END IF;
+    UPDATE parking_zone SET lng = p_lng, lat = p_lat WHERE zone_id = p_zone_id;
+    COMMIT;
+    SET p_code = 0, p_msg = IF(p_lng IS NULL, '已清除区域坐标', '区域坐标已更新');
 END$$
 
 -- ---------------------------------------------------------------------

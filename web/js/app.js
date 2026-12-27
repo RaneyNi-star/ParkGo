@@ -4,7 +4,7 @@
      1. 工具函数（API / 格式化 / 提示弹窗 / 表单弹窗）
      2. 全局状态与常量文案
      3. 登录注册
-     4. 车主端：车位总览 / 我的预约 / 我的停车 / 我的车辆
+     4. 车主端：智能推荐 / 车位总览 / 校区地图 / 我的预约 / 我的停车 / 我的车辆
      5. 管理端：数据概览 / 车位管理 / 区域管理 / 用户管理 / 预约记录 / 停车记录 / 操作日志 / 数据库对象
      6. 事件委托（data-act）与启动
    ===================================================================== */
@@ -254,6 +254,9 @@ const state = {
   modalOk: null,
   modalBusy: false,
   editing: {},
+  map: { zones: [], cfg: null, placing: null, freeSpaces: [] },
+  recommendation: null,
+  recVehicle: null,
 };
 
 const SPACE_STATUS = { free: '空闲', reserved: '已预约', occupied: '占用中', maintenance: '维护中' };
@@ -269,7 +272,9 @@ const ACTION_LABEL = {
 
 const NAV = {
   owner: [
+    { key: 'recommend', label: '智能推荐', icon: 'spark' },
     { key: 'spaces', label: '车位总览', icon: 'grid' },
+    { key: 'map', label: '校区地图', icon: 'map' },
     { key: 'reservations', label: '我的预约', icon: 'calendar' },
     { key: 'parking', label: '我的停车', icon: 'car' },
     { key: 'vehicles', label: '我的车辆', icon: 'tag' },
@@ -278,6 +283,7 @@ const NAV = {
   admin: [
     { key: 'dashboard', label: '数据概览', icon: 'chart' },
     { key: 'admin-spaces', label: '车位管理', icon: 'grid' },
+    { key: 'admin-map', label: '校区地图', icon: 'map' },
     { key: 'admin-zones', label: '区域管理', icon: 'pin' },
     { key: 'admin-users', label: '用户管理', icon: 'users' },
     { key: 'admin-res', label: '预约记录', icon: 'calendar' },
@@ -289,12 +295,15 @@ const NAV = {
 };
 
 const TAB_HEAD = {
+  'recommend': ['智能推荐', '不用逐个翻找车位：按车型匹配、历史偏好、实时余位与价格直接为你推荐，一键预约；想自己挑时再看详细车位'],
   'spaces': ['车位总览', '实时查看各区域剩余车位，在线预约或直接占用车位'],
+  'map': ['校区地图', '鉴湖校区停车场分布：标记颜色表示实时空闲率，点击标记查看空闲车位并预约'],
   'reservations': ['我的预约', '查看预约倒计时，可取消预约或凭预约直接入场占用'],
   'parking': ['我的停车', '当前占用车位的实时计费与离场结算，以及历史停车记录'],
   'vehicles': ['我的车辆', '绑定并管理本人名下车辆，预约和入场时选择对应车辆'],
   'dashboard': ['数据概览', '车位使用率、营收统计与在停车辆实时监控'],
   'admin-spaces': ['车位管理', '管理车位信息和使用状态'],
+  'admin-map': ['校区地图', '维护各区域的地图坐标：新增停车场填经纬度或在地图上点选即可自动落点'],
   'admin-zones': ['区域管理', '维护停车区域信息，新增区域将自动出现在车位分布中'],
   'admin-users': ['用户管理', '管理账号角色、启用状态、信用分与密码重置'],
   'admin-res': ['预约记录', '全部用户的预约单及状态'],
@@ -305,12 +314,14 @@ const TAB_HEAD = {
 };
 
 const ICONS = {
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>',
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18M8 15h3"/></svg>',
   car: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16l1.6-5.2A2 2 0 0 1 8.5 9h7a2 2 0 0 1 1.9 1.8L19 16"/><rect x="3" y="15" width="18" height="4.5" rx="1.8"/><circle cx="7.5" cy="19.5" r="1.3"/><circle cx="16.5" cy="19.5" r="1.3"/><path d="M9 9V6.5h6V9"/></svg>',
   tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.2l-7.4 7.4a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.4a2 2 0 0 1 0 2.8z"/><circle cx="7.8" cy="7.8" r="1.4"/></svg>',
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>',
+  map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4z"/><path d="M9 4v13M15 7v13"/></svg>',
   users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.6 20a6.4 6.4 0 0 1 12.8 0"/><path d="M16 4.8a3.4 3.4 0 0 1 0 6.4M18 20a6.4 6.4 0 0 0-2.2-4.8"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
   log: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
@@ -329,6 +340,9 @@ function clearSessionData() {
   state.allSpaces = [];
   state.admin = {};
   state.summary = null;
+  state.map = { zones: [], cfg: null, placing: null, freeSpaces: [] };
+  state.recommendation = null;
+  state.recVehicle = null;
 }
 
 let sessionSyncPromise = null;
@@ -389,7 +403,7 @@ function showApp(user) {
     pill.classList.toggle('low', Number(user.credit_score) < 80);
   }
   renderNav();
-  switchTab(user.role === 'admin' ? 'dashboard' : 'spaces');
+  switchTab(user.role === 'admin' ? 'dashboard' : 'recommend');
 }
 
 function renderNav() {
@@ -408,6 +422,252 @@ function renderNav() {
 }
 
 /* ============================ 4. 车主端页面 ============================ */
+
+/* ---------------------------- 4.0 智能推荐 ---------------------------- */
+async function loadRecommendation() {
+  const qs = state.recVehicle ? '?vehicle_id=' + encodeURIComponent(state.recVehicle) : '';
+  const d = await api('/api/recommendations' + qs);
+  state.serverOffset = parseDT(d.server_time) - Date.now();
+  state.recommendation = d;
+  if (state.tab === 'recommend') renderRecommendation();
+}
+
+function recBlockText(reason) {
+  return reason === 'parking' ? '停车中，离场后可预约'
+    : reason === 'pending' ? '有待使用预约'
+    : reason === 'no_vehicle' ? '请先绑定车辆'
+    : '暂不可预约';
+}
+
+function recVehicleLine(rec) {
+  if (!rec.vehicle_id) return '<span class="muted">尚未绑定车辆</span>';
+  return privateText(rec.plate_no, 'plate_no', '/api/vehicles/' + rec.vehicle_id + '/private') +
+    ' <span class="tag ' + esc(rec.vehicle_type) + '">' + (VEH_TYPE[rec.vehicle_type] || '') + '</span>' +
+    (rec.brand ? ' <span class="muted">' + esc(rec.brand) + '</span>' : '');
+}
+
+function recPendingHtml(p) {
+  const deadline = nowTs() + Math.max(0, Number(p.remain_seconds || 0)) * 1000;
+  return '<div class="card rec-pending">' +
+    '<div class="rec-pending-main">' +
+      '<span class="rec-pending-tag">待使用预约</span>' +
+      '<h3>' + esc(p.zone_name) + ' · <span class="mono">' + esc(p.space_no) + '</span></h3>' +
+      '<div class="muted">' + floorLabel(p.floor_level) + ' · ' + (SPACE_TYPE[p.space_type] || '') +
+        ' · 车辆 ' + privateText(p.plate_no, 'plate_no', '/api/vehicles/' + p.vehicle_id + '/private') +
+        (p.brand ? ' ' + esc(p.brand) : '') + '</div>' +
+    '</div>' +
+    '<div class="rec-pending-side">' +
+      '<div class="rec-countdown">剩余保留时间 <b class="mono" data-deadline="' + deadline + '">--:--</b></div>' +
+      '<div class="rec-pending-actions">' +
+        '<button class="btn warn" data-act="enter-reserved" data-space="' + p.space_id + '" data-vehicle="' + p.vehicle_id + '" data-res="' + p.res_id + '">立即入场占用</button>' +
+        '<button class="btn danger" data-act="cancel-res" data-id="' + p.res_id + '" data-space="' + esc(p.space_no) + '">取消预约</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderRecommendation() {
+  const d = state.recommendation;
+  if (!d) return;
+  const p = d.profile || {};
+  const vehicles = p.vehicles || [];
+  const rec = d.recommendation;
+  const alts = d.alternatives || [];
+  const active = d.active || [];
+  const pending = d.pending;
+  const canRes = !!d.can_reserve;
+  const blockTxt = recBlockText(d.block_reason);
+  const parts = [];
+
+  // 顶部工具条
+  const vehicleSelect = vehicles.length > 1
+    ? '<label class="rec-vehicle-select"><span>按车辆推荐</span><select id="recVehicleSelect">' +
+        vehicles.map((v) => {
+          const selected = Number(v.vehicle_id) === Number(state.recVehicle || p.selected_vehicle_id);
+          return '<option value="' + v.vehicle_id + '"' + (selected ? ' selected' : '') + '>' +
+            esc(v.plate_no) + ' · ' + (VEH_TYPE[v.vehicle_type] || '') + (v.brand ? ' · ' + esc(v.brand) : '') + '</option>';
+        }).join('') + '</select></label>'
+    : '';
+  parts.push(
+    '<div class="card card-pad rec-top">' +
+      '<div class="rec-top-text"><span class="rec-kicker">✨ 智能推荐</span>' +
+        '<h3>根据你的车辆与实时余位，直接选好车位</h3>' +
+        '<p class="muted">不用逐个翻找：确认推荐即可一键预约；想自己挑选时再点「查看详细车位」。</p></div>' +
+      '<div class="rec-top-actions">' + vehicleSelect +
+        '<button class="btn sm" data-act="rec-refresh">重新推荐</button>' +
+        '<button class="btn sm" data-act="nav" data-tab="spaces">查看详细车位 →</button></div>' +
+    '</div>');
+
+  if (!vehicles.length) {
+    parts.push('<div class="card card-pad rec-bind">' +
+      '<div><b>还没有绑定车辆</b><span class="muted"> — 绑定后系统会按燃油/新能源车型精准匹配（新能源车优先充电位），并支持一键预约。</span></div>' +
+      '<button class="btn primary sm" data-act="nav" data-tab="vehicles">＋ 绑定车辆</button></div>');
+  }
+
+  if (pending) {
+    parts.push(recPendingHtml(pending));
+    if (active.length) parts.push(recActiveHtml(active[0]));
+    parts.push('<div class="card rec-locked">' +
+      '<div><b>当前有待使用的预约</b><span class="muted"> — 同一时间只能保留 1 个待使用预约；入场占用或取消后，系统会重新为你推荐车位。</span></div>' +
+      '<div class="rec-locked-actions">' +
+        '<button class="btn sm" data-act="nav" data-tab="reservations">查看我的预约</button>' +
+        '<button class="btn sm" data-act="nav" data-tab="spaces">查看详细车位</button>' +
+      '</div></div>');
+    parts.push(recHowHtml(d));
+    $('#view').innerHTML = parts.join('');
+    startTicker();
+    return;
+  }
+
+  if (!pending && active.length) parts.push(recActiveHtml(active[0]));
+
+  if (!rec) {
+    parts.push('<div class="card rec-empty"><div class="empty"><span class="big">🅿️</span>' +
+      '<b>当前暂无可推荐的空闲车位</b>' +
+      '<p class="muted" style="margin-top:6px">' + esc(d.no_space_reason || '') + '</p>' +
+      '<div style="margin-top:14px"><button class="btn primary" data-act="nav" data-tab="spaces">查看详细车位</button></div>' +
+      '</div></div>');
+    parts.push(recHowHtml(d));
+    $('#view').innerHTML = parts.join('');
+    startTicker();
+    return;
+  }
+
+  // 主推荐
+  let primaryBtn;
+  if (!rec.vehicle_id) {
+    primaryBtn = '<button class="btn primary lg" data-act="nav" data-tab="vehicles">先绑定车辆</button>';
+  } else if (!canRes) {
+    primaryBtn = '<button class="btn primary lg" disabled title="' + esc(blockTxt) + '">' + esc(blockTxt) + '</button>';
+  } else {
+    primaryBtn = '<button class="btn primary lg" data-act="rec-reserve" data-idx="0">一键预约</button>';
+  }
+  const reasonsHtml = (rec.reasons || []).map((r) =>
+    '<div class="rec-reason"><span class="rec-reason-ico">✓</span><div><b>' + esc(r.title) + '</b><span>' + esc(r.detail) + '</span></div></div>').join('');
+  parts.push(
+    '<div class="card rec-hero">' +
+      '<div class="rec-hero-head">' +
+        '<span class="rec-badge">✨ ' + esc(rec.match_level) + '</span>' +
+        '<div class="rec-score"><span>综合匹配度</span><b>' + Math.round(rec.score) + '</b><small>/100</small></div>' +
+      '</div>' +
+      '<div class="rec-hero-body">' +
+        '<div class="rec-zone-mark">' + esc(rec.zone_code || 'P') + '</div>' +
+        '<div class="rec-main">' +
+          '<div class="rec-title-row"><h3>' + esc(rec.zone_name) + '</h3><span class="rec-space-pill">' + esc(rec.space_no) + '</span></div>' +
+          '<div class="rec-meta">' + floorLabel(rec.floor_level) + ' · ' + (SPACE_TYPE[rec.space_type] || esc(rec.space_type)) +
+            ' · <b>' + money(rec.hourly_rate) + '/小时</b> · 空闲 ' + rec.free_cnt + '/' + rec.total_cnt + '（' + rec.free_rate + '%）</div>' +
+          '<div class="rec-loc">📍 ' + esc(rec.location_desc || '校区内') + '</div>' +
+          '<div class="rec-vehicle-line">推荐车辆：' + recVehicleLine(rec) + '</div>' +
+        '</div>' +
+        '<div class="rec-cta">' + primaryBtn +
+          '<button class="btn" data-act="nav" data-tab="spaces">查看详细车位</button></div>' +
+      '</div>' +
+      '<div class="rec-reasons">' + reasonsHtml + '</div>' +
+      '<div class="rec-breakdown">评分构成：车型匹配 ' + rec.breakdown.fit + ' / 40 · 历史偏好 ' + rec.breakdown.history +
+        ' / 20 · 余位充足 ' + rec.breakdown.availability + ' / 25 · 价格 ' + rec.breakdown.price + ' / 15</div>' +
+    '</div>');
+
+  // 备选方案
+  if (alts.length) {
+    const altsHtml = alts.map((a, i) => {
+      let btn;
+      if (!a.vehicle_id) btn = '<button class="btn sm" data-act="nav" data-tab="vehicles">绑定车辆后可预约</button>';
+      else if (canRes) btn = '<button class="btn primary sm" data-act="rec-reserve" data-idx="' + (i + 1) + '">预约这个</button>';
+      else btn = '<button class="btn primary sm" disabled>' + esc(blockTxt) + '</button>';
+      return '<div class="card rec-alt">' +
+        '<div class="rec-alt-top">' +
+          '<div class="rec-zone-mark sm">' + esc(a.zone_code || 'P') + '</div>' +
+          '<div class="rec-alt-title"><b>' + esc(a.zone_name) + '</b><span class="muted">' + floorLabel(a.floor_level) + ' · ' + (SPACE_TYPE[a.space_type] || '') + '</span></div>' +
+          '<span class="rec-alt-score">' + Math.round(a.score) + '<small>分</small></span>' +
+        '</div>' +
+        '<div class="rec-alt-space"><span class="rec-space-pill sm">' + esc(a.space_no) + '</span><span class="rec-rate">' + money(a.hourly_rate) + '/小时</span>' +
+          '<span class="muted">空闲 ' + a.free_cnt + '/' + a.total_cnt + '</span></div>' +
+        '<ul class="rec-alt-reasons">' + (a.reasons || []).slice(0, 3).map((r) => '<li><b>' + esc(r.title) + '</b> ' + esc(r.detail) + '</li>').join('') + '</ul>' +
+        '<div class="rec-alt-foot">' + btn + '</div>' +
+      '</div>';
+    }).join('');
+    parts.push('<div class="rec-alts-head"><h3>备选方案</h3><span class="muted">没看中主推荐？也可以从备选里直接预约</span></div>' +
+      '<div class="rec-alts">' + altsHtml + '</div>');
+  }
+
+  parts.push(recHowHtml(d));
+  $('#view').innerHTML = parts.join('');
+  startTicker();
+}
+
+function recActiveHtml(a) {
+  return '<div class="card card-pad rec-active">' +
+    '<div><b>车辆 ' + privateText(a.plate_no, 'plate_no', '/api/parking/' + a.record_id + '/plate') +
+      ' 正在 ' + esc(a.zone_name) + ' ' + esc(a.space_no) + ' 车位停放</b>' +
+      '<span class="muted"> · 已停 ' + durationText(a.parked_minutes) + ' · 预估费用 ' + money(a.estimated_fee) +
+      ' · 正在停车期间不能新建预约，离场后可一键预约</span></div>' +
+    '<button class="btn primary sm" data-act="nav" data-tab="parking">查看并结算 →</button></div>';
+}
+
+function recHowHtml(d) {
+  const days = (d.profile && d.profile.history && d.profile.history.days) || 180;
+  const h = (d.profile && d.profile.history) || {};
+  const historyText = h.top_zone_name
+    ? '你近 ' + days + ' 天内共 ' + h.total + ' 次预约/停车，其中 ' + esc(h.top_zone_name) + ' 最多（' + h.top_cnt + ' 次）。'
+    : '暂无历史记录，首次推荐按车型、余位与价格综合计算。';
+  return '<div class="card rec-how"><b>推荐说明</b>' +
+    '<span>综合评分满分 100 = 车型与设施匹配 40 + 历史偏好 20 + 余位充足度 25 + 价格 15，基于实时余位与你的车辆计算；无障碍/VIP 车位仅在普通车位不足时兜底。' +
+    ' ' + historyText + '推荐结果仅供参考，可随时点「查看详细车位」自行挑选。</span></div>';
+}
+
+function openRecommendReserveModal(idx) {
+  const d = state.recommendation;
+  if (!d) return;
+  const list = d.recommendation ? [d.recommendation, ...(d.alternatives || [])] : [];
+  const rec = list[Number(idx) || 0];
+  if (!rec) return;
+  if (d.pending) { showNotice('您已有待使用的预约，请先取消或完成入场', 'warn'); return; }
+  if ((d.active || []).length) { showNotice('您有正在停车的记录，请先离场再预约', 'warn'); return; }
+  if (!rec.vehicle_id) { showNotice('请先绑定车辆后再预约', 'warn'); switchTab('vehicles'); return; }
+  const vehicles = (d.profile && d.profile.vehicles) || [];
+  const usable = vehicles.filter((v) => !(rec.space_type === 'new_energy' && v.vehicle_type !== 'new_energy'));
+  if (!usable.length) { showNotice('该车位为新能源专用车位，请先绑定新能源车辆', 'warn'); return; }
+  const defaultVid = Number(rec.vehicle_id);
+  const body =
+    '<div class="rec-modal-card">' +
+      '<div class="rec-modal-zone"><span class="rec-zone-mark sm">' + esc(rec.zone_code || 'P') + '</span>' +
+        '<div><b>' + esc(rec.zone_name) + '</b><span class="muted">' + floorLabel(rec.floor_level) + ' · ' + esc(rec.location_desc || '') + '</span></div>' +
+        '<span class="rec-space-pill">' + esc(rec.space_no) + '</span></div>' +
+      '<div class="rec-modal-facts"><span>' + (SPACE_TYPE[rec.space_type] || '') + '</span><span>' + money(rec.hourly_rate) + '/小时</span>' +
+        '<span>当前空闲 ' + rec.free_cnt + '/' + rec.total_cnt + '</span></div>' +
+    '</div>' +
+    '<div class="modal-note">已由智能推荐为你选中该车位，直接确认即可完成预约；也可以更换车辆或保留时长。</div>' +
+    '<div class="field"><label>预约车辆</label><div class="vehicle-pick">' +
+      usable.map((v) =>
+        '<label class="vehicle-opt"><input type="radio" name="recVehicle" value="' + v.vehicle_id + '"' + (Number(v.vehicle_id) === defaultVid ? ' checked' : '') + '>' +
+        '<span class="vp-plate">' + privateText(v.plate_no, 'plate_no', '/api/vehicles/' + v.vehicle_id + '/private') + '</span><span class="tag ' + v.vehicle_type + '">' + VEH_TYPE[v.vehicle_type] + '</span>' +
+        '<span class="vp-info">' + esc(v.brand || '') + '</span></label>').join('') +
+    '</div></div>' +
+    '<div class="field"><label>保留时长（超时未入场将自动过期并扣 5 分信用分）</label><div class="radio-cards">' +
+      [30, 60, 120, 180].map((m) => '<label><input type="radio" name="recHold" value="' + m + '"' + (m === Number(rec.hold_minutes || 60) ? ' checked' : '') + '><span>' + m + ' 分钟</span></label>').join('') +
+    '</div></div>';
+  openModal({
+    title: '预约推荐车位 ' + esc(rec.space_no),
+    sub: '智能推荐 · ' + esc(rec.zone_name),
+    body,
+    foot: '<button type="button" class="btn" data-act="close-modal">取消</button>' +
+          '<button type="submit" class="btn primary">确认预约</button>',
+    onOk: async () => {
+      const vehicleId = Number($('#modalRoot input[name=recVehicle]:checked')?.value);
+      if (!vehicleId) return showNotice('请选择预约车辆', 'warn');
+      const hold = Number($('#modalRoot input[name=recHold]:checked')?.value || 60);
+      try {
+        const data = await api('/api/reservations', { method: 'POST', body: { space_id: rec.space_id, vehicle_id: vehicleId, hold_minutes: hold } });
+        closeModal();
+        showNotice('预约成功！预约单号 ' + data.res_id + '，已为您保留 ' + hold + ' 分钟');
+        refreshCredit();
+        await loadRecommendation();
+      } catch (e) {
+        if (e.status && e.status !== 401) { closeModal(); loadRecommendation().catch(() => {}); }
+      }
+    },
+  });
+}
 
 /* ---------------------------- 4.1 车位总览 ---------------------------- */
 function floorLabel(level) {
@@ -688,7 +948,7 @@ async function openOccupyModal(spaceId) {
 }
 
 async function refreshSpaces() {
-  try { await loadOwnerSpaces(); } catch (e) { console.warn(e); }
+  try { await loadOwnerSpaces(); if (state.tab === 'map') await loadMap(); } catch (e) { console.warn(e); }
 }
 
 async function refreshCredit() {
@@ -760,7 +1020,8 @@ function cancelReservation(resId, spaceNo) {
         await api('/api/reservations/' + resId + '/cancel', { method: 'POST' });
         closeModal();
         showNotice('预约已取消，车位已释放');
-        reloadTab();
+        if (state.tab === 'recommend') loadRecommendation().catch(() => {});
+        else reloadTab();
       } catch (e) { /* ignore */ }
     },
   });
@@ -779,6 +1040,7 @@ function enterReserved(spaceId, vehicleId, resId) {
         closeModal();
         showNotice(data.msg || '入场成功');
         if (state.tab === 'reservations') switchTab('parking');
+        else if (state.tab === 'recommend') loadRecommendation().catch(() => {});
         else reloadTab();
       } catch (e) { /* ignore */ }
     },
@@ -1173,7 +1435,7 @@ function zoneModal(zone) {
     title: isEdit ? '编辑区域' : '新增区域',
     body: '<div class="field"><label>区域名称</label><input type="text" id="zfName" maxlength="30" value="' + esc(z.zone_name) + '" required placeholder="如 E区·北门停车场"></div>' +
       '<div class="field"><label>所属楼层</label><input type="number" id="zfFloor" min="-20" max="100" step="1" value="' + Number(z.floor_level || 0) + '" required><p class="form-hint">0 为地面，-1 为地下一层，1 为地上一层。</p></div>' +
-      '<div class="field"><label>位置描述</label><input type="text" id="zfDesc" maxlength="100" value="' + esc(z.location_desc || '') + '" placeholder="如 北门西侧"></div>',
+      '<div class="field"><label>位置描述</label><input type="text" id="zfDesc" maxlength="100" value="' + esc(z.location_desc || '') + '" placeholder="如 北门西侧"><p class="form-hint">地图落点请保存后在「校区地图」中设置（支持地图点选或输入经纬度）。</p></div>',
     foot: '<button type="button" class="btn" data-act="close-modal">取消</button><button type="submit" class="btn primary">' + (isEdit ? '保存' : '新增') + '</button>',
     onOk: async () => {
       const payload = { zone_name: $('#zfName').value.trim(), location_desc: $('#zfDesc').value.trim(), floor_level: Number($('#zfFloor').value) };
@@ -1402,6 +1664,7 @@ function showHelpModal() {
   const steps = isAdmin ? [
     ['管理员登录', '点击演示账号 <b>管理员 admin</b> 快速填入（密码 <code>123456</code>）。'],
     ['维护基础数据', '先在「区域管理」设置区域楼层，再在「车位管理」选择区域、填写数字序号；车位自动继承楼层，维护中的车位不开放预约；「用户管理」可调整角色、启用状态、信用分或重置密码。'],
+    ['配置校区地图坐标', '「校区地图」展示鉴湖校区底图与各停车场实时余位。新增区域后点「地图点选」在图上放位置，或「手动输入」经纬度（经度 114.3398~114.3479，纬度 30.5112~30.5165）；未定位区域会列出提示。'],
     ['跟踪业务记录', '「预约记录」「停车记录」「操作日志」展示全部用户数据，日志由触发器自动写入。'],
     ['查看数据库与备份', '「数据库对象与权限」可查看表、视图、存储过程、触发器、事件和账号授权，点击「立即备份数据库」导出到 <code>backup/backups</code>。'],
     ['个人资料', '在「个人资料」可修改本人真实姓名、手机号和登录密码（需验证原密码）。'],
@@ -1409,7 +1672,9 @@ function showHelpModal() {
   ] : [
     ['登录或注册', '车主入口可使用 <b>user1~user6</b> 演示账号（密码 <code>123456</code>），或切换「注册车主」注册；管理员请使用独立的管理员入口。每个标签页独立登录。'],
     ['先绑定车辆', '在「我的车辆」点「＋ 绑定车辆」，填写车牌号、车辆类型与品牌（最多 5 辆）。预约与入场都需要选择已绑定车辆。'],
-    ['查看车位并预约', '在「车位总览」筛选绿色<b>空闲</b>车位并点「预约」，选择车辆与保留时长；车位变为<b>已预约</b>，并显示保留倒计时。'],
+    ['直接智能推荐', '登录后默认进入「智能推荐」：系统按车型匹配（新能源车优先充电位）、历史偏好、实时余位与价格给出最佳推荐车位和备选方案，点「一键预约」确认车辆与保留时长即可；待使用预约或正在停车时会提示先处理。'],
+    ['想自己挑时再看详细车位', '在主推荐或导航点「查看详细车位」进入「车位总览」，可按区域、楼层、类型筛选绿色<b>空闲</b>车位并点「预约」；车位变为<b>已预约</b>并显示保留倒计时。'],
+    ['在地图上找车场', '「校区地图」按鉴湖校区底图标注各停车场：绿=充足、黄=较少、橙=紧张、红=已满，B1 为地下车库。点击地图标记可看实时余位与空闲车位号，直接点车位号预约，或「查看该区全部车位」。'],
     ['凭预约入场', '在「我的预约」或首页横幅点「立即入场占用」，须使用预约时绑定的同一辆车；也可在空闲车位直接点「占用」临时停车。'],
     ['离场结算', '在「我的停车」查看实时预估费用，点「离场结算」并确认，系统完成结算并释放车位。'],
     ['个人资料', '在「个人资料」可修改本人真实姓名、手机号和登录密码（需验证原密码）。'],
@@ -1520,14 +1785,181 @@ function loadProfile() {
   });
 }
 
+/* ---------------------------- 校区地图（车主端 / 管理端共用） ---------------------------- */
+const MAP_TONE_LABEL = { free: '充足', busy: '较少', low: '紧张', full: '已满', none: '无车位' };
+function mapZoneTone(z) {
+  if (!Number(z.total_cnt || 0)) return 'none';
+  if (Number(z.free_cnt || 0) <= 0) return 'full';
+  if (Number(z.free_rate) < 20) return 'low';
+  if (Number(z.free_rate) < 50) return 'busy';
+  return 'free';
+}
+function mapRateRange(z) {
+  if (z.min_rate == null) return '暂无计费车位';
+  return Number(z.min_rate) === Number(z.max_rate) ? money(z.min_rate) + '/小时' : money(z.min_rate) + '–' + money(z.max_rate) + '/小时';
+}
+function mapMarkerHtml(z, cfg) {
+  const tone = mapZoneTone(z);
+  const b1 = Number(z.floor_level) < 0;
+  const placing = state.map.placing && Number(state.map.placing) === Number(z.zone_id);
+  const remain = Number(z.total_cnt) ? '余 ' + z.free_cnt + '/' + z.total_cnt : '暂无车位';
+  const tip = z.zone_name + ' · ' + remain + ' 位 · ' + mapRateRange(z) + (z.location_desc ? ' · ' + z.location_desc : '');
+  return '<button type="button" class="map-marker tone-' + tone + (b1 ? ' is-b1' : '') + (placing ? ' is-target' : '') + '"' +
+    ' data-act="map-marker" data-id="' + z.zone_id + '" style="left:' + (z.x / cfg.width * 100).toFixed(3) + '%;top:' + (z.y / cfg.height * 100).toFixed(3) + '%"' +
+    ' title="' + esc(tip) + '" aria-label="' + esc(z.zone_name + '，' + remain) + '">' +
+      (b1 ? '<span class="mm-ring" aria-hidden="true"></span>' : '') +
+      '<span class="mm-pin"><b>P</b>' + (b1 ? '<i class="mm-badge">B1</i>' : '') + '</span>' +
+      '<span class="mm-tip"><b>' + esc(z.zone_code) + '区</b><em>' + remain + '</em></span>' +
+    '</button>';
+}
+function mapAdminTableHtml(zones, cfg) {
+  const located = zones.filter((z) => z.lng != null && z.lat != null && z.in_range).length;
+  const rows = zones.map((z) => {
+    const has = z.lng != null && z.lat != null;
+    const placing = state.map.placing && Number(state.map.placing) === Number(z.zone_id);
+    const coord = has ? '<span class="mono">' + Number(z.lng).toFixed(6) + ', ' + Number(z.lat).toFixed(6) + '</span>' : '<span class="muted">—</span>';
+    const pos = !has ? '<span class="pill maintenance">未定位</span>'
+      : z.in_range ? '<span class="mono muted">' + z.x + ', ' + z.y + ' px</span>'
+      : '<span class="pill occupied">超出地图范围</span>';
+    return '<tr' + (placing ? ' class="is-placing-row"' : '') + '>' +
+      '<td><span class="strong">' + esc(z.zone_name) + '</span><div class="muted" style="font-size:12px">' + floorLabel(z.floor_level) + ' · ' + Number(z.total_cnt || 0) + ' 个车位</div></td>' +
+      '<td>' + coord + '</td>' +
+      '<td>' + pos + '</td>' +
+      '<td><div class="actions">' +
+        '<button class="btn xs' + (placing ? ' primary' : '') + '" data-act="map-pick" data-id="' + z.zone_id + '">' + (placing ? '等待点选…' : '地图点选') + '</button>' +
+        '<button class="btn xs" data-act="map-edit-coord" data-id="' + z.zone_id + '">手动输入</button>' +
+        '<button class="btn xs danger" data-act="map-clear-coord" data-id="' + z.zone_id + '" data-name="' + esc(z.zone_name) + '"' + (has ? '' : ' disabled') + '>清除</button>' +
+      '</div></td></tr>';
+  }).join('');
+  return '<div class="card campus-map-table">' +
+    '<div class="card-head"><div><h3>区域坐标管理（' + zones.length + ' 个区域，已定位 ' + located + ' 个）</h3>' +
+      '<div class="sub">新增停车场：在「区域管理」建好区域后回到这里，点「地图点选」直接在图上放位置，或「手动输入」经纬度；坐标保存在 parking_zone.lng / lat</div></div></div>' +
+    '<div class="table-wrap"><table class="tbl"><thead><tr><th>区域</th><th>经纬度（GCJ-02）</th><th>图上位置</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<div class="map-coord-hint">底图坐标范围：经度 <span class="mono">' + cfg.west + ' ~ ' + cfg.east + '</span>，纬度 <span class="mono">' + cfg.south + ' ~ ' + cfg.north + '</span>。' +
+      '换算：x = (lng − ' + cfg.west + ') ÷ ' + (cfg.east - cfg.west).toFixed(4) + ' × ' + cfg.width + '，y = (' + cfg.north + ' − lat) ÷ ' + (cfg.north - cfg.south).toFixed(4) + ' × ' + cfg.height + '（像素）。</div>' +
+  '</div>';
+}
+async function loadMap() {
+  const d = await api('/api/map/zones', { silent: true });
+  const keep = state.map.placing && d.zones.some((z) => Number(z.zone_id) === Number(state.map.placing));
+  state.map = { zones: d.zones, cfg: d.map, placing: keep ? state.map.placing : null, freeSpaces: [], server_time: d.server_time };
+  if (state.tab === 'map' || state.tab === 'admin-map') renderMapPage();
+}
+function renderMapPage() {
+  if (state.tab !== 'map' && state.tab !== 'admin-map') return;
+  const cfg = state.map.cfg;
+  if (!cfg) return;
+  const isAdmin = state.user.role === 'admin';
+  const zones = state.map.zones || [];
+  const placed = zones.filter((z) => z.x != null && z.in_range);
+  const unplaced = zones.filter((z) => !(z.x != null && z.in_range));
+  const placingZone = state.map.placing ? zones.find((z) => Number(z.zone_id) === Number(state.map.placing)) : null;
+  const legend = '<div class="map-legend" aria-label="图例">' +
+    '<span><i class="lg-dot tone-free"></i>充足 ≥50%</span>' +
+    '<span><i class="lg-dot tone-busy"></i>较少 20–50%</span>' +
+    '<span><i class="lg-dot tone-low"></i>紧张 &lt;20%</span>' +
+    '<span><i class="lg-dot tone-full"></i>已满</span>' +
+    '<span><i class="lg-dot tone-none"></i>无车位</span>' +
+    '<span><i class="lg-b1">B1</i>地下车库</span></div>';
+  const banner = placingZone
+    ? '<div class="map-pick-banner">在地图上点击，为「' + esc(placingZone.zone_name) + '」选择位置<button type="button" class="btn" data-act="map-cancel-pick">取消点选</button></div>'
+    : '';
+  const stage = '<div class="campus-map-stage' + (placingZone ? ' is-placing' : '') + '" id="mapStage" data-act="map-stage">' +
+    '<img class="campus-map-img" src="' + esc(cfg.file) + '" alt="' + esc(cfg.name) + '示意底图" draggable="false">' +
+    placed.map((z) => mapMarkerHtml(z, cfg)).join('') +
+    banner +
+    '<div class="campus-map-note">示意底图 · 非精确测绘</div>' +
+  '</div>';
+  const ownerHint = unplaced.length && !isAdmin
+    ? '<div class="map-unplaced">另有 ' + unplaced.length + ' 个区域尚未在地图上标注：' + unplaced.map((z) => esc(z.zone_name)).join('、') +
+      ' <button type="button" class="btn xs" data-act="nav" data-tab="spaces">去车位总览查看</button></div>'
+    : '';
+  const card = '<div class="card campus-map-card">' +
+    '<div class="campus-map-head">' +
+      '<div><h3>' + esc(cfg.name) + ' · 停车场地图</h3>' +
+      '<div class="sub">' + (isAdmin ? '标记显示各区实时车位；下方表格可维护坐标，新增停车场只需设置经纬度即可落点' : '标记颜色表示实时空闲率，点击标记查看空闲车位并预约 · 每 30 秒自动刷新') + '</div></div>' +
+      legend +
+    '</div>' + stage + ownerHint +
+  '</div>';
+  $('#view').innerHTML = '<div class="campus-map-wrap">' + card + (isAdmin ? mapAdminTableHtml(zones, cfg) : '') + '</div>';
+}
+async function openMapZoneModal(zoneId) {
+  const z = (state.map.zones || []).find((x) => Number(x.zone_id) === Number(zoneId));
+  if (!z) return;
+  const isAdmin = state.user.role === 'admin';
+  let freeSpaces = [];
+  try { freeSpaces = (await api('/api/spaces?zone_id=' + z.zone_id + '&status=free', { silent: true })).list; } catch (e) { /* 仅影响快捷预约列表 */ }
+  state.map.freeSpaces = freeSpaces;
+  const tone = mapZoneTone(z);
+  const stats = [
+    ['空闲', z.free_cnt, 'c-free'], ['已预约', z.reserved_cnt, 'c-res'], ['占用中', z.occupied_cnt, 'c-occ'],
+    ['维护中', z.maintenance_cnt, 'c-mnt'], ['总车位', z.total_cnt, ''],
+  ].map(([label, val, cls]) => '<div><b class="' + cls + '">' + Number(val || 0) + '</b><span>' + label + '</span></div>').join('');
+  const chips = freeSpaces.length
+    ? '<div class="map-space-chips">' + freeSpaces.slice(0, 24).map((sp) => isAdmin
+        ? '<span class="map-space-chip static" title="' + esc(SPACE_TYPE[sp.space_type] + ' · ' + money(sp.hourly_rate) + '/小时') + '">' + esc(sp.space_no) + '</span>'
+        : '<button type="button" class="map-space-chip" data-act="map-reserve" data-id="' + sp.space_id + '" title="' + esc(SPACE_TYPE[sp.space_type] + ' · ' + money(sp.hourly_rate) + '/小时，点击预约') + '">' + esc(sp.space_no) + '</button>').join('') +
+      (freeSpaces.length > 24 ? '<span class="muted">…共 ' + freeSpaces.length + ' 个空闲</span>' : '') + '</div>'
+    : '<div class="empty" style="padding:14px 0">该区域当前没有空闲车位</div>';
+  const loc = [z.location_desc || '—', floorLabel(z.floor_level), mapRateRange(z)].join(' · ');
+  const body =
+    '<div class="map-modal-head">' +
+      '<span class="map-modal-pin tone-' + tone + '">P</span>' +
+      '<div><div class="map-modal-title">' + esc(z.zone_name) + ' <span class="pill ' + (tone === 'free' ? 'free' : tone === 'busy' || tone === 'low' ? 'reserved' : tone === 'none' ? 'maintenance' : 'occupied') + '">' + MAP_TONE_LABEL[tone] + '</span></div>' +
+      '<div class="muted" style="font-size:12.5px">' + esc(loc) + '</div></div>' +
+    '</div>' +
+    '<div class="map-modal-stats">' + stats + '</div>' +
+    '<div class="field"><label>' + (isAdmin ? '当前空闲车位（共 ' + freeSpaces.length + ' 个）' : '当前空闲车位（点击车位号直接预约，共 ' + freeSpaces.length + ' 个）') + '</label>' + chips + '</div>';
+  const foot = isAdmin
+    ? '<button type="button" class="btn" data-act="close-modal">关闭</button>' +
+      '<button type="button" class="btn" data-act="map-pick" data-id="' + z.zone_id + '">在地图上点选位置</button>' +
+      '<button type="button" class="btn primary" data-act="map-goto-admin-spaces" data-id="' + z.zone_id + '">查看该区车位管理 →</button>'
+    : '<button type="button" class="btn" data-act="close-modal">关闭</button>' +
+      '<button type="button" class="btn primary" data-act="map-goto-zone" data-id="' + z.zone_id + '" data-floor="' + Number(z.floor_level || 0) + '">查看该区全部车位 →</button>';
+  openModal({ title: esc(z.zone_name), sub: '校区地图 · 实时车位与快捷预约', cls: 'map-zone-modal', body, foot });
+}
+function openCoordModal(zoneId, preset) {
+  const z = (state.map.zones || []).find((x) => Number(x.zone_id) === Number(zoneId));
+  if (!z) return;
+  const cfg = state.map.cfg;
+  const picked = !!(preset && preset.picked);
+  const lng = preset && preset.lng != null ? preset.lng : (z.lng != null ? z.lng : '');
+  const lat = preset && preset.lat != null ? preset.lat : (z.lat != null ? z.lat : '');
+  openModal({
+    title: (picked ? '确认落点：' : '设置坐标：') + esc(z.zone_name),
+    sub: '经度 ' + cfg.west + ' ~ ' + cfg.east + '，纬度 ' + cfg.south + ' ~ ' + cfg.north + '（GCJ-02，校区近似坐标）',
+    body: '<div class="field-row">' +
+        '<div class="field"><label>经度 lng</label><input type="number" id="cfLng" step="0.000001" min="-180" max="180" value="' + esc(lng) + '" placeholder="如 114.3441" required></div>' +
+        '<div class="field"><label>纬度 lat</label><input type="number" id="cfLat" step="0.000001" min="-90" max="90" value="' + esc(lat) + '" placeholder="如 30.5134" required></div>' +
+      '</div>' +
+      '<p class="form-hint">' + (picked ? '已根据点击位置自动换算经纬度，确认无误后保存。' : '保存后该区域会立即出现在校区地图对应位置；若不想填写数字，可在表格中点「地图点选」。') + '</p>',
+    foot: '<button type="button" class="btn" data-act="close-modal">取消</button><button type="submit" class="btn primary">保存坐标</button>',
+    onOk: async () => {
+      const lngText = $('#cfLng').value.trim();
+      const latText = $('#cfLat').value.trim();
+      if (lngText === '' || latText === '') return showNotice('请同时填写经度和纬度；如需移除地图位置请点「清除」', 'warn');
+      try {
+        const d = await api('/api/admin/zones/' + z.zone_id + '/coords', { method: 'PUT', body: { lng: Number(lngText), lat: Number(latText) } });
+        closeModal();
+        state.map.placing = null;
+        showNotice(d.msg || '坐标已保存');
+        await loadMap();
+      } catch (e) { /* showNotice 已提示，保留弹窗便于修改 */ }
+    },
+  });
+}
+
 /* ---------------------------- Tab 调度 ---------------------------- */
 const LOADERS = {
+  'recommend': loadRecommendation,
   'spaces': loadOwnerSpaces,
+  'map': loadMap,
   'reservations': loadMyReservations,
   'parking': loadMyParking,
   'vehicles': loadVehicles,
   'dashboard': loadDashboard,
   'admin-spaces': loadAdminSpaces,
+  'admin-map': loadMap,
   'admin-zones': loadAdminZones,
   'admin-users': loadAdminUsers,
   'admin-res': loadAdminReservations,
@@ -1566,10 +1998,14 @@ function reloadTab() {
 /* ---------------------------- 事件委托 ---------------------------- */
 const ACTIONS = {
   'toggle-private': (el) => togglePrivate(el),
-  'nav': (el) => { if (el.dataset.tab !== state.tab) switchTab(el.dataset.tab); },
+  'nav': (el) => { if (el.dataset.tab !== state.tab) { if (el.dataset.tab === 'recommend') state.recVehicle = null; switchTab(el.dataset.tab); } },
   'refresh': () => reloadTab(),
   'close-modal': () => closeModal(),
   'modal-mask': (el, e) => { if (e.target === el) closeModal(); },
+
+  /* 车主：智能推荐 */
+  'rec-reserve': (el) => openRecommendReserveModal(Number(el.dataset.idx || 0)),
+  'rec-refresh': () => { loadRecommendation().catch(() => {}); },
 
   /* 车主：车位操作 */
   'select-floor': (el) => { state.selectedFloor = Number(el.dataset.floor); renderOwnerSpaces(); },
@@ -1627,6 +2063,75 @@ const ACTIONS = {
     },
   }),
 
+  /* ---------------------------- 校区地图 ---------------------------- */
+  'map-marker': (el) => { if (!state.map.placing) openMapZoneModal(el.dataset.id); },
+  'map-stage': (el, e) => {
+    const zoneId = state.map.placing;
+    const cfg = state.map.cfg;
+    if (!zoneId || !cfg || state.user?.role !== 'admin') return;
+    const img = el.querySelector('.campus-map-img');
+    if (!img) return;
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const rx = (e.clientX - rect.left) / rect.width;
+    const ry = (e.clientY - rect.top) / rect.height;
+    if (rx < 0 || rx > 1 || ry < 0 || ry > 1) return;
+    const lng = Number((cfg.west + rx * (cfg.east - cfg.west)).toFixed(6));
+    const lat = Number((cfg.north - ry * (cfg.north - cfg.south)).toFixed(6));
+    openCoordModal(zoneId, { lng, lat, picked: true });
+  },
+  'map-pick': (el) => {
+    state.map.placing = Number(el.dataset.id);
+    closeModal();
+    renderMapPage();
+    const stage = $('#mapStage');
+    if (stage) {
+      // 顶栏为 sticky（约 92px），滚动时预留出顶部空间，保证「点选提示条」不被遮挡
+      const top = stage.getBoundingClientRect().top + window.scrollY - 110;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+  },
+  'map-cancel-pick': () => { state.map.placing = null; renderMapPage(); },
+  'map-edit-coord': (el) => openCoordModal(el.dataset.id, null),
+  'map-clear-coord': (el) => confirmModal({
+    title: '清除区域坐标',
+    html: '确定清除 <b>' + esc(el.dataset.name) + '</b> 的地图坐标吗？清除后该区域不再显示在地图上（车位、预约与停车记录不受影响）。',
+    okText: '确认清除', okClass: 'danger',
+    onOk: async () => {
+      try {
+        await api('/api/admin/zones/' + el.dataset.id + '/coords', { method: 'PUT', body: { lng: null, lat: null } });
+        closeModal();
+        state.map.placing = null;
+        showNotice('已清除坐标');
+        await loadMap();
+      } catch (e) { closeModal(); }
+    },
+  }),
+  'map-reserve': (el) => {
+    const sp = (state.map.freeSpaces || []).find((s) => Number(s.space_id) === Number(el.dataset.id));
+    if (!sp) return;
+    state.spaces = (state.map.freeSpaces || []).filter((s) => Number(s.zone_id) === Number(sp.zone_id));
+    openReserveModal(sp.space_id);
+  },
+  'map-goto-zone': async (el) => {
+    const id = el.dataset.id;
+    const floor = Number(el.dataset.floor || 0);
+    closeModal();
+    await switchTab('spaces');
+    if (state.tab !== 'spaces') return;
+    state.filters.zone_id = String(id);
+    state.selectedFloor = floor;
+    renderOwnerSpaces();
+  },
+  'map-goto-admin-spaces': async (el) => {
+    const id = el.dataset.id;
+    closeModal();
+    await switchTab('admin-spaces');
+    if (state.tab !== 'admin-spaces') return;
+    state.filters.zone_id = String(id);
+    loadAdminSpaces();
+  },
+
   /* 管理员：用户 */
   'edit-user': (el) => userModal(el.dataset.id),
   'reset-pwd': (el) => confirmModal({
@@ -1660,6 +2165,8 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  const recSel = e.target.closest && e.target.closest('#recVehicleSelect');
+  if (recSel) { state.recVehicle = recSel.value || null; loadRecommendation().catch(() => {}); return; }
   const el = e.target.closest('[data-filter]');
   if (!el) return;
   const key = el.dataset.filter;
@@ -1760,11 +2267,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 /* ---------------------------- 自动刷新（30 秒） ---------------------------- */
 setInterval(() => {
   if (!state.user || document.hidden) return;
-  if (state.tab === 'spaces') refreshSpaces();
+  if (state.tab === 'recommend') { if (!$('#modalRoot').innerHTML) loadRecommendation().catch(() => {}); }
+  else if (state.tab === 'spaces') refreshSpaces();
   else if (state.tab === 'dashboard') loadAdminDashboardSafe();
   else if (state.tab === 'admin-spaces') loadAdminSpaces().catch(() => {});
   else if (state.tab === 'parking') loadMyParking().catch(() => {});
   else if (state.tab === 'reservations') loadMyReservations().catch(() => {});
+  else if ((state.tab === 'map' || state.tab === 'admin-map') && !state.map.placing && !$('#modalRoot').innerHTML) loadMap().catch(() => {});
 }, 30000);
 function loadAdminDashboardSafe() { loadDashboard().catch(() => {}); }
 

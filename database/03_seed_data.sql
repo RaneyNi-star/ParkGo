@@ -39,6 +39,12 @@ INSERT INTO parking_zone (zone_name, location_desc) VALUES
 
 UPDATE parking_zone SET zone_code=LEFT(zone_name,1), floor_level=CASE WHEN zone_name='C区·地下车库' THEN -1 ELSE 0 END;
 
+-- 鉴湖校区（南湖校区北院）示意坐标：lng/lat 为 GCJ-02 近似值，落点见 web/assets/jianhu-campus.svg
+UPDATE parking_zone SET lng=114.3458750, lat=30.5132910, location_desc='工大路东门（2号门）内南侧，北教三东侧' WHERE zone_name='A区·东门地面停车场';
+UPDATE parking_zone SET lng=114.3421630, lat=30.5132910, location_desc='洪兴巷西门南侧，北舍宿舍区北侧，配10个充电桩' WHERE zone_name='B区·新能源充电专区';
+UPDATE parking_zone SET lng=114.3441200, lat=30.5133790, location_desc='爱特楼（原鉴主楼）地下负一层' WHERE zone_name='C区·地下车库';
+UPDATE parking_zone SET lng=114.3443360, lat=30.5119540, location_desc='雄楚大道南门（鉴湖大门）访客通道旁' WHERE zone_name='D区·临时停车区';
+
 -- ---------------------------------------------------------------------
 -- 3. 车位（共 40 个）
 -- ---------------------------------------------------------------------

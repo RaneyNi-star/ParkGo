@@ -178,7 +178,7 @@ check("操作日志", len(logs["list"]) > 0 and len(logs["actions"]) >= 5, logs[
 r = sa.post(BASE + "/api/admin/expire-now")
 check("手动处理过期预约", r.status_code == 200, r.json().get("message"))
 obj = sa.get(BASE + "/api/admin/db-objects").json()["data"]
-check("数据库对象读取", len(obj["tables"]) == 7 and len(obj["procedures"]) == 16 and len(obj["triggers"]) == 12, obj["runtime"])
+check("数据库对象读取", len(obj["tables"]) == 7 and len(obj["procedures"]) == 17 and len(obj["triggers"]) == 12, obj["runtime"])
 r = sa.post(BASE + "/api/admin/backup")
 check("网页触发备份", r.status_code == 200, r.json().get("message"))
 backs = sa.get(BASE + "/api/admin/backups").json()["data"]["list"]

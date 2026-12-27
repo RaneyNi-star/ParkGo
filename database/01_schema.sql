@@ -42,6 +42,8 @@ CREATE TABLE parking_zone (
     zone_code     VARCHAR(8)       NULL COMMENT '固定区域标识，用作车位编号前缀',
     zone_name     VARCHAR(30)      NOT NULL                COMMENT '区域名称',
     location_desc VARCHAR(100)     NOT NULL DEFAULT ''     COMMENT '位置描述',
+    lng           DECIMAL(10,7)    NULL                    COMMENT '地图经度（GCJ-02，可空=未定位）',
+    lat           DECIMAL(10,7)    NULL                    COMMENT '地图纬度（GCJ-02，可空=未定位）',
     created_at    DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (zone_id),
     UNIQUE KEY uk_zone_code (zone_code),

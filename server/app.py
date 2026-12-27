@@ -119,6 +119,53 @@ def parse_floor(value):
     return floor
 
 
+# ---------------------------- 鉴湖校区示意地图配置 ----------------------------
+# 底图 web/assets/jianhu-campus.svg（viewBox 0 0 1200 900），经纬度采用 GCJ-02 近似值，
+# 与底图四至线性对应：x = (lng-WEST)/(EAST-WEST)*W，y = (NORTH-lat)/(NORTH-SOUTH)*H。
+CAMPUS_MAP = {
+    "file": "/assets/jianhu-campus.svg",
+    "width": 1200,
+    "height": 900,
+    "west": 114.3398,
+    "east": 114.3479,
+    "north": 30.5165,
+    "south": 30.5112,
+    "name": "武汉理工大学·鉴湖校区",
+    "sub": "南湖校区北院 · 停车场分布示意底图",
+    "disclaimer": "示意底图，非精确测绘；坐标为校区近似位置",
+}
+
+
+def parse_coord(value, label, low, high):
+    """校验经纬度输入：空值返回 None（表示清除坐标），其余必须是范围内的数值。"""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{label}必须为数字")
+    text = str(value).strip()
+    if text == "":
+        return None
+    try:
+        num = float(text)
+    except ValueError:
+        raise ValueError(f"{label}必须为数字")
+    if num != num or num in (float("inf"), float("-inf")):
+        raise ValueError(f"{label}必须为有限数字")
+    if not low <= num <= high:
+        raise ValueError(f"{label}必须在 {low} 到 {high} 之间")
+    return round(num, 7)
+
+
+def map_pixel(lng, lat, cfg=None):
+    """经纬度 -> 底图像素坐标（保留 1 位小数）；坐标为空返回 (None, None)。"""
+    cfg = cfg or CAMPUS_MAP
+    if lng is None or lat is None:
+        return None, None
+    x = (float(lng) - cfg["west"]) / (cfg["east"] - cfg["west"]) * cfg["width"]
+    y = (cfg["north"] - float(lat)) / (cfg["north"] - cfg["south"]) * cfg["height"]
+    return round(x, 1), round(y, 1)
+
+
 # ---------------------------- 敏感信息脱敏 ----------------------------
 def mask_phone(value):
     """11 位大陆手机号 -> 138****0001（非标准值原样返回，避免破坏编辑表单）。"""
@@ -425,6 +472,36 @@ def api_summary():
                "pending_reservations": pending_res, "server_time": now_str()})
 
 
+@app.route("/api/map/zones", methods=["GET"])
+@login_required
+def api_map_zones():
+    """校区地图数据：底图配置 + 各区域实时车位统计 + 由经纬度换算的图上像素坐标。
+
+    新增停车场只要在管理员端填写 lng/lat（或用点选落点），即自动出现在地图上；
+    未填写坐标的区域 lng/lat/x/y 为 null，由前端提示「未定位」。
+    """
+    with DB() as db:
+        rows = db.query(
+            "SELECT z.zone_id, z.zone_code, z.zone_name, z.location_desc, z.floor_level, z.lng, z.lat, "
+            "COALESCE(v.total_cnt,0) AS total_cnt, COALESCE(v.free_cnt,0) AS free_cnt, "
+            "COALESCE(v.reserved_cnt,0) AS reserved_cnt, COALESCE(v.occupied_cnt,0) AS occupied_cnt, "
+            "COALESCE(v.maintenance_cnt,0) AS maintenance_cnt, COALESCE(v.free_rate,0) AS free_rate, "
+            "(SELECT MIN(s.hourly_rate) FROM parking_space s WHERE s.zone_id = z.zone_id) AS min_rate, "
+            "(SELECT MAX(s.hourly_rate) FROM parking_space s WHERE s.zone_id = z.zone_id) AS max_rate "
+            "FROM parking_zone z LEFT JOIN v_space_summary v ON v.zone_id = z.zone_id ORDER BY z.zone_id")
+    cfg = CAMPUS_MAP
+    zones = []
+    for r in rows:
+        z = dict(r)
+        lng = float(z["lng"]) if z.get("lng") is not None else None
+        lat = float(z["lat"]) if z.get("lat") is not None else None
+        x, y = map_pixel(lng, lat, cfg)
+        z["lng"], z["lat"], z["x"], z["y"] = lng, lat, x, y
+        z["in_range"] = bool(x is not None and 0 <= x <= cfg["width"] and 0 <= y <= cfg["height"])
+        zones.append(z)
+    return ok({"map": cfg, "zones": zones, "server_time": now_str()})
+
+
 @app.route("/api/spaces", methods=["GET"])
 @login_required
 def api_spaces():
@@ -593,6 +670,322 @@ def api_delete_vehicle(vid):
     if resp:
         return resp
     return ok(None, msg)
+
+
+# =====================================================================
+# 智能推荐：车主无需翻找车位，直接按条件推荐并一键预约
+#   评分满分 100 = 车型/设施匹配 40 + 历史偏好 20 + 余位充足度 25 + 价格 15
+#   仅对真实空闲车位计算；不使用/不推荐无障碍与 VIP 车位（除非普通车位全部占满）
+# =====================================================================
+REC_WEIGHTS = {"fit": 40, "history": 20, "availability": 25, "price": 15}
+REC_HISTORY_DAYS = 180
+REC_HOLD_MINUTES = 60
+
+
+class RecInputError(Exception):
+    """推荐接口的输入错误（带 HTTP 状态码）。"""
+
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _rec_space_types(vehicle_type, fallback=False):
+    """当前车型可停的车位类型（按优先级）；燃油车不可停新能源专用位（数据库触发器同规则）。"""
+    if fallback == "vip":
+        return ("vip",)
+    if fallback == "accessible":
+        return ("accessible",)
+    if vehicle_type == "new_energy":
+        return ("new_energy", "normal")
+    return ("normal",)
+
+
+def _space_no_key(space_no):
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", str(space_no or ""))]
+
+
+def _rec_fit(space_type, vehicle_type, zone_has_ne, fallback_used):
+    """车型与设施匹配度（0~40）。"""
+    if fallback_used == "vip":
+        return 6.0
+    if fallback_used == "accessible":
+        return 3.0
+    if vehicle_type == "new_energy":
+        if space_type == "new_energy":
+            return 40.0
+        return 30.0 if zone_has_ne else 15.0
+    return 40.0  # 燃油车/未绑定车辆停在普通车位
+
+
+def _rec_reasons(zone, space, vehicle, total, breakdown, history_cnt, history_total,
+                 min_rate, zone_has_ne, fallback_used):
+    vtype = vehicle["vehicle_type"] if vehicle else None
+    plate = mask_plate(vehicle["plate_no"]) if vehicle else ""
+    rate = float(space["hourly_rate"])
+    free_cnt, total_cnt, free_rate = zone["free_cnt"], zone["total_cnt"], float(zone["free_rate"])
+    zname, zcode = zone["zone_name"], zone["zone_code"]
+    reasons = []
+
+    # 1) 车型与设施匹配
+    if fallback_used == "vip":
+        fit_title, fit_detail = "仅剩 VIP 车位", f"{zcode} 普通车位已满，推荐 VIP 车位（¥{rate:.2f}/小时）"
+    elif fallback_used == "accessible":
+        fit_title, fit_detail = "仅剩无障碍车位", f"{zcode} 普通车位已满，仅剩无障碍车位（¥{rate:.2f}/小时，请礼让有需要人士）"
+    elif vehicle is None:
+        fit_title, fit_detail = "普通车位", "尚未绑定车辆，暂按普通家用车推荐；绑定车辆后可按燃油/新能源精准匹配"
+    elif vtype == "new_energy":
+        if space["space_type"] == "new_energy":
+            fit_title, fit_detail = "新能源车匹配充电位", f"新能源车 {plate} 可停充电车位，{zname}配充电设施"
+        elif zone_has_ne:
+            fit_title, fit_detail = "新能源车可停普通位", f"新能源车 {plate} 可停普通车位（{zcode} 充电位当前无空闲）"
+        else:
+            fit_title, fit_detail = "新能源车可停", f"新能源车 {plate} 可停该区普通车位（该区无充电桩）"
+    else:
+        fit_title, fit_detail = "燃油车匹配", f"燃油车 {plate} 可停普通车位"
+    reasons.append({"key": "fit", "title": fit_title, "detail": fit_detail})
+
+    # 2) 历史偏好
+    if history_cnt > 0 and history_total > 0:
+        reasons.append({"key": "history", "title": "历史偏好",
+                        "detail": f"近 {REC_HISTORY_DAYS} 天 {history_total} 次预约/停车中有 {history_cnt} 次在 {zcode} 区"})
+
+    # 3) 余位充足度
+    av_title = "余位充足" if free_cnt >= 3 and free_rate >= 70 else "余位可用"
+    rate_text = f"{free_rate:.1f}".rstrip("0").rstrip(".")
+    reasons.append({"key": "availability", "title": av_title,
+                    "detail": f"当前空闲 {free_cnt}/{total_cnt} 个，空闲率 {rate_text}%"})
+
+    # 4) 价格
+    is_min = abs(rate - min_rate) < 1e-9
+    reasons.append({"key": "price", "title": "价格实惠" if is_min else "价格适中",
+                    "detail": f"¥{rate:.2f}/小时" + ("，为候选车场最低价" if is_min else f"，候选最低 ¥{min_rate:.2f}/小时")})
+    return reasons
+
+
+def _rec_match_level(score):
+    if score >= 85:
+        return "强烈推荐"
+    if score >= 70:
+        return "推荐"
+    return "备选"
+
+
+def _rec_rank_zones(zones, spaces_by_zone, zone_has_ne, history_counts, history_total,
+                    vehicle_type, fallback_used=None):
+    """对某一种车型（或未绑定状态）给各区域打分并选出一个具体空闲车位，返回按得分降序的候选列表。"""
+    pass_order = [fallback_used] if fallback_used else [None]
+    if fallback_used is None:
+        pass_order = [None, "vip", "accessible"]
+    for mode in pass_order:
+        allowed = _rec_space_types(vehicle_type, mode or False)
+        raw = []
+        for zone in zones:
+            if zone["free_cnt"] <= 0 or zone["total_cnt"] <= 0:
+                continue
+            zid = int(zone["zone_id"])
+            spaces = spaces_by_zone.get(zid, [])
+            picked = None
+            for stype in allowed:
+                same = [s for s in spaces if s["space_type"] == stype]
+                if same:
+                    picked = min(same, key=lambda s: _space_no_key(s["space_no"]))
+                    break
+            if not picked:
+                continue
+            rate = float(picked["hourly_rate"])
+            raw.append((zone, picked, rate, mode))
+        if not raw:
+            continue
+        min_rate = min(r[2] for r in raw)
+        ranked = []
+        for zone, picked, rate, used_mode in raw:
+            zid = int(zone["zone_id"])
+            free_cnt, total_cnt, free_rate = int(zone["free_cnt"]), int(zone["total_cnt"]), float(zone["free_rate"])
+            hcnt = int(history_counts.get(zid, 0))
+            fit = _rec_fit(picked["space_type"], vehicle_type, zone_has_ne.get(zid, False), used_mode)
+            hist = round(REC_WEIGHTS["history"] * hcnt / history_total, 1) if history_total else 0.0
+            avail_pct = 0.6 * min(max(free_rate, 0.0), 100.0) + 0.4 * min(free_cnt / 5.0, 1.0) * 100.0
+            avail = round(REC_WEIGHTS["availability"] * avail_pct / 100.0, 1)
+            price = round(REC_WEIGHTS["price"] * min_rate / rate, 1) if rate > 0 else 0.0
+            score = round(fit + hist + avail + price, 1)
+            ranked.append({
+                "_zone": zone, "_space": picked, "_rate": rate, "_min_rate": min_rate,
+                "_mode": used_mode, "_hcnt": hcnt,
+                "score": score,
+                "breakdown": {"fit": fit, "history": hist, "availability": avail, "price": price},
+            })
+        ranked.sort(key=lambda r: (-r["score"], -r["breakdown"]["fit"], int(r["_zone"]["zone_id"])))
+        return ranked
+    return []
+
+
+def build_recommendations(db, user, vehicle_id=None, now=None):
+    """读取实时数据并生成智能推荐结果（只读，不修改数据库）。"""
+    uid = int(user["user_id"])
+    vehicles = db.query(
+        "SELECT vehicle_id, user_id, plate_no, vehicle_type, brand FROM vehicle WHERE user_id = %s ORDER BY vehicle_id",
+        (uid,))
+    if vehicle_id is not None:
+        vehicles = [v for v in vehicles if int(v["vehicle_id"]) == int(vehicle_id)]
+        if not vehicles:
+            raise RecInputError("只能按本人名下车辆进行推荐", 403)
+
+    zones = db.query(
+        "SELECT z.zone_id, z.zone_code, z.zone_name, z.location_desc, z.floor_level, "
+        "       COALESCE(v.total_cnt,0) AS total_cnt, COALESCE(v.free_cnt,0) AS free_cnt, "
+        "       COALESCE(v.free_rate,0) AS free_rate "
+        "FROM parking_zone z LEFT JOIN v_space_summary v ON v.zone_id = z.zone_id ORDER BY z.zone_id")
+    all_spaces = db.query(
+        "SELECT s.space_id, s.space_no, s.space_type, s.hourly_rate, s.zone_id, s.status "
+        "FROM parking_space s JOIN parking_zone z ON z.zone_id = s.zone_id "
+        "ORDER BY s.zone_id, s.space_no")
+    history_rows = db.query(
+        "SELECT zone_id, COUNT(*) AS cnt FROM ("
+        "  SELECT s.zone_id AS zone_id FROM reservation r JOIN parking_space s ON s.space_id = r.space_id "
+        "   WHERE r.user_id = %s AND r.status <> 'pending' AND r.created_at >= DATE_SUB(NOW(), INTERVAL %s DAY) "
+        "  UNION ALL "
+        "  SELECT s.zone_id AS zone_id FROM parking_record p JOIN parking_space s ON s.space_id = p.space_id "
+        "   WHERE p.user_id = %s AND p.entry_time >= DATE_SUB(NOW(), INTERVAL %s DAY)"
+        ") t GROUP BY zone_id", (uid, REC_HISTORY_DAYS, uid, REC_HISTORY_DAYS))
+    pending_rows = db.query(
+        "SELECT r.res_id, r.space_id, r.vehicle_id, r.plate_no, r.start_time, r.expire_time, "
+        "       s.space_no, s.space_type, s.floor_level, z.zone_id, z.zone_code, z.zone_name, "
+        "       v.brand, v.vehicle_type, TIMESTAMPDIFF(SECOND, NOW(), r.expire_time) AS remain_seconds "
+        "FROM reservation r JOIN parking_space s ON s.space_id = r.space_id "
+        "JOIN parking_zone z ON z.zone_id = s.zone_id JOIN vehicle v ON v.vehicle_id = r.vehicle_id "
+        "WHERE r.user_id = %s AND r.status = 'pending' AND r.expire_time > NOW() "
+        "ORDER BY r.res_id DESC LIMIT 1", (uid,))
+    active_rows = db.query(
+        "SELECT record_id, plate_no, entry_time, res_id, space_id, space_no, space_type, hourly_rate, "
+        "       zone_name, parked_minutes, estimated_fee "
+        "FROM v_active_parking WHERE user_id = %s ORDER BY record_id DESC", (uid,))
+
+    pending = None
+    if pending_rows:
+        pending = mask_fields(pending_rows[0], ("plate_no",))
+        pending["remain_seconds"] = max(0, int(pending.get("remain_seconds") or 0))
+    active = [mask_fields(r, ("plate_no",)) for r in active_rows]
+
+    history_counts, history_total = {}, 0
+    for row in history_rows:
+        cnt = int(row["cnt"] or 0)
+        if cnt > 0:
+            history_counts[int(row["zone_id"])] = cnt
+            history_total += cnt
+    zone_names = {int(z["zone_id"]): z["zone_name"] for z in zones}
+    top_zone_id, top_cnt = (None, 0)
+    if history_counts:
+        top_zone_id, top_cnt = max(history_counts.items(), key=lambda kv: (kv[1], -kv[0]))
+
+    zone_has_ne, spaces_by_zone = {}, {}
+    for sp in all_spaces:
+        zid = int(sp["zone_id"])
+        if sp["space_type"] == "new_energy":
+            zone_has_ne[zid] = True
+        if sp["status"] == "free":
+            spaces_by_zone.setdefault(zid, []).append(sp)
+
+    targets = list(vehicles) if vehicles else [None]
+    evaluated = []
+    for v in targets:
+        vtype = v["vehicle_type"] if v else None
+        ranked = _rec_rank_zones(zones, spaces_by_zone, zone_has_ne, history_counts, history_total, vtype)
+        if ranked:
+            evaluated.append((v, ranked))
+
+    def _to_rec(item, vehicle):
+        zone, space = item["_zone"], item["_space"]
+        total = item["score"]
+        rec = {
+            "zone_id": int(zone["zone_id"]), "zone_code": zone["zone_code"], "zone_name": zone["zone_name"],
+            "location_desc": zone.get("location_desc") or "", "floor_level": int(zone.get("floor_level") or 0),
+            "space_id": int(space["space_id"]), "space_no": space["space_no"], "space_type": space["space_type"],
+            "hourly_rate": item["_rate"],
+            "vehicle_id": int(vehicle["vehicle_id"]) if vehicle else None,
+            "vehicle_type": vehicle["vehicle_type"] if vehicle else None,
+            "plate_no": mask_plate(vehicle["plate_no"]) if vehicle else None,
+            "brand": (vehicle.get("brand") or "") if vehicle else "",
+            "score": total, "match_level": _rec_match_level(total),
+            "breakdown": item["breakdown"],
+            "reasons": _rec_reasons(zone, space, vehicle, total, item["breakdown"], item["_hcnt"],
+                                    history_total, item["_min_rate"],
+                                    zone_has_ne.get(int(zone["zone_id"]), False), item["_mode"]),
+            "free_cnt": int(zone["free_cnt"]), "total_cnt": int(zone["total_cnt"]),
+            "free_rate": round(float(zone["free_rate"]), 1),
+            "hold_minutes": REC_HOLD_MINUTES,
+        }
+        return rec
+
+    recommendation, alternatives, no_space_reason = None, [], ""
+    if evaluated:
+        best_vehicle, best_ranked = max(
+            evaluated,
+            key=lambda pair: (pair[1][0]["score"], pair[1][0]["breakdown"]["fit"],
+                              -(int(pair[0]["vehicle_id"]) if pair[0] else 0)))
+        recommendation = _to_rec(best_ranked[0], best_vehicle)
+        alternatives = [_to_rec(item, best_vehicle) for item in best_ranked[1:4]]
+    elif vehicles:
+        no_space_reason = "当前没有适合您名下车辆的空闲车位（新能源专用车位仅限新能源车辆预约），可查看详细车位或稍后再试"
+    else:
+        no_space_reason = "当前暂无可推荐的普通空闲车位，绑定车辆后可获得更精准的推荐"
+
+    can_reserve = bool(recommendation and recommendation["vehicle_id"] is not None and not pending and not active)
+    if pending:
+        block_reason = "pending"
+    elif active:
+        block_reason = "parking"
+    elif not vehicles:
+        block_reason = "no_vehicle"
+    elif not recommendation:
+        block_reason = "no_space"
+    else:
+        block_reason = ""
+
+    masked_vehicles = mask_fields(vehicles, ("plate_no",)) if vehicles else []
+    return {
+        "server_time": now_str(),
+        "profile": {
+            "credit_score": int(user.get("credit_score") or 0),
+            "vehicles": masked_vehicles,
+            "selected_vehicle_id": recommendation["vehicle_id"] if recommendation else None,
+            "needs_vehicle": len(masked_vehicles) == 0,
+            "history": {
+                "days": REC_HISTORY_DAYS, "total": history_total,
+                "top_zone_id": top_zone_id, "top_zone_name": zone_names.get(top_zone_id) if top_zone_id else None,
+                "top_cnt": top_cnt,
+            },
+        },
+        "pending": pending,
+        "active": active,
+        "can_reserve": can_reserve,
+        "block_reason": block_reason,
+        "recommendation": recommendation,
+        "alternatives": alternatives,
+        "no_space_reason": no_space_reason,
+        "weights": REC_WEIGHTS,
+    }
+
+
+@app.route("/api/recommendations", methods=["GET"])
+@login_required
+def api_recommendations():
+    """车主智能推荐：返回最佳推荐车位、备选方案、待使用预约与在停状态。
+
+    可选 query 参数 vehicle_id：按本人名下指定车辆推荐；不传则自动在本人车辆中选综合最优组合。
+    """
+    raw_vid = request.args.get("vehicle_id")
+    vid = None
+    if raw_vid not in (None, ""):
+        if not re.fullmatch(r"\d+", str(raw_vid).strip()) or int(str(raw_vid).strip()) <= 0:
+            return fail("车辆编号必须为正整数")
+        vid = int(str(raw_vid).strip())
+    try:
+        with DB() as db:
+            data = build_recommendations(db, g.user, vid)
+    except RecInputError as exc:
+        return fail(str(exc), exc.status)
+    return ok(data)
 
 
 # =====================================================================
@@ -870,6 +1263,30 @@ def api_admin_delete_zone(zone_id):
     if resp:
         return resp
     return ok(None, msg)
+
+
+@app.route("/api/admin/zones/<int:zone_id>/coords", methods=["PUT"])
+@admin_required
+def api_admin_set_zone_coords(zone_id):
+    """设置或清除区域地图坐标（经由 DEFINER 存储过程写入，应用账号无需表 UPDATE 权限）。
+
+    请求体：{"lng": 114.3458, "lat": 30.5132}；两者均为空（null 或 ""）表示清除坐标。
+    """
+    data = request.get_json(silent=True) or {}
+    try:
+        lng = parse_coord(data.get("lng"), "经度", -180, 180)
+        lat = parse_coord(data.get("lat"), "纬度", -90, 90)
+    except ValueError as exc:
+        return fail(str(exc))
+    if (lng is None) != (lat is None):
+        return fail("经度和纬度必须同时填写或同时清空")
+    with DB() as db:
+        outs, _ = db.call("sp_set_zone_coords", (zone_id, lng, lat), ["code", "msg"])
+    resp, msg = proc_result(outs)
+    if resp:
+        return resp
+    x, y = map_pixel(lng, lat)
+    return ok({"zone_id": zone_id, "lng": lng, "lat": lat, "x": x, "y": y}, msg)
 
 
 # =====================================================================
@@ -1184,7 +1601,8 @@ DEEPSEEK_SYSTEM_PROMPT = """你是 ParkGo 智慧停车管理系统的内置 AI �
 【系统事实】
 - 区域数量和车位数量以实时数据库为准，不应固定为演示初始数量；状态分：空闲(free)、已预约(reserved)、占用中(occupied)、维护中(maintenance)。
 - 计费规则：15 分钟内免费，超出部分按小时向上取整，具体费率按车位所属区域/类型设置，以离场时数据库触发器计算结果为准。
-- 预约：先绑定车辆（最多 5 辆）→ 在车位总览选空闲车位预约并选择保留时长 → 在“我的预约”凭同一辆车、同一车位入场；超时未入场由事件自动过期并扣 5 分信用分（初始 100，范围 0~150）。
+- 智能推荐：车主端默认首页为“智能推荐”，系统按综合评分（车型与设施匹配 40 + 历史偏好 20 + 余位充足度 25 + 价格 15）直接给出最佳推荐车位和备选方案，可一键预约；只有想自己挑选时才进入“车位总览/校区地图”查看详细车位。待使用预约或正在停车时不能新建预约。
+- 预约：先绑定车辆（最多 5 辆）→ 在“智能推荐”直接一键预约，或到“车位总览”选空闲车位预约并选择保留时长 → 在“我的预约”凭同一辆车、同一车位入场；超时未入场由事件自动过期并扣 5 分信用分（初始 100，范围 0~150）。
 - 临时停车：空闲车位可直接点“占用”；离场在“我的停车”点“离场结算”，触发器自动计算时长与费用并释放车位。
 - 演示账号：admin / 123456（管理员），user1 ~ user6 / 123456（车主），密码均为 123456。
 - 管理员端：数据概览、区域/车位/用户管理、预约记录、停车记录、操作日志、数据库对象与权限、一键备份。
