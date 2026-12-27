@@ -35,6 +35,8 @@ class PortalSessionTests(unittest.TestCase):
         self.runtime.cleanup()
 
     def query_one(self, sql, args):
+        if 'FROM parking_zone' in sql:
+            return {'floor_level': -1}
         if "WHERE username" in sql:
             return next((dict(u) for u in self.users.values() if u["username"] == args[0]), None)
         return dict(self.users[args[0]]) if args[0] in self.users else None

@@ -38,10 +38,13 @@ CREATE TABLE sys_user (
 -- ---------------------------------------------------------------------
 CREATE TABLE parking_zone (
     zone_id       INT UNSIGNED     NOT NULL AUTO_INCREMENT COMMENT '区域ID',
+    floor_level   SMALLINT         NOT NULL DEFAULT 0 COMMENT '区域所属楼层',
+    zone_code     VARCHAR(8)       NULL COMMENT '固定区域标识，用作车位编号前缀',
     zone_name     VARCHAR(30)      NOT NULL                COMMENT '区域名称',
     location_desc VARCHAR(100)     NOT NULL DEFAULT ''     COMMENT '位置描述',
     created_at    DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (zone_id),
+    UNIQUE KEY uk_zone_code (zone_code),
     UNIQUE KEY uk_zone_name (zone_name)
 ) ENGINE = InnoDB COMMENT = '停车区域表';
 

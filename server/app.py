@@ -405,11 +405,7 @@ def api_update_profile():
 @login_required
 def api_zones():
     with DB() as db:
-        rows = db.query("SELECT zone_id, zone_name, location_desc FROM parking_zone ORDER BY zone_id")
-        floors = db.query("SELECT zone_id, floor_level, COUNT(*) AS total_cnt, "
-                          "SUM(status='free') AS free_cnt FROM parking_space GROUP BY zone_id, floor_level")
-    for row in rows:
-        row["floors"] = [f for f in floors if f["zone_id"] == row["zone_id"]]
+        rows = db.query("SELECT z.zone_id,z.zone_code,z.zone_name,z.location_desc,z.floor_level, (SELECT COALESCE(MAX(CAST(SUBSTRING(s.space_no,CHAR_LENGTH(z.zone_code)+1) AS UNSIGNED)),0)+1 FROM parking_space s WHERE s.zone_id=z.zone_id) AS next_sequence FROM parking_zone z ORDER BY z.zone_id")
     return ok({"list": rows})
 
 
@@ -770,17 +766,17 @@ def api_admin_spending():
 def api_admin_create_space():
     data = request.get_json(silent=True) or {}
     try:
-        floor = parse_floor(data.get("floor_level", 0))
-    except ValueError as exc:
-        return fail(str(exc))
-    try:
         zone_id = int(data.get("zone_id"))
         rate = float(data.get("hourly_rate"))
     except (TypeError, ValueError):
         return fail("所属区域和费率必须填写")
     with DB() as db:
+        zone = db.query_one("SELECT floor_level FROM parking_zone WHERE zone_id=%s", (zone_id,))
+        if not zone:
+            return fail("所属区域不存在", 404)
+        floor = zone["floor_level"]
         outs, _ = db.call("sp_create_space",
-                          (zone_id, data.get("space_no") or "", data.get("space_type") or "normal", rate, floor),
+                          (zone_id, str(data.get("space_sequence", data.get("space_no")) or ""), data.get("space_type") or "normal", rate, floor),
                           ["space_id", "code", "msg"])
     resp, msg = proc_result(outs)
     if resp:
@@ -793,23 +789,18 @@ def api_admin_create_space():
 def api_admin_update_space(space_id):
     data = request.get_json(silent=True) or {}
     try:
-        floor = parse_floor(data["floor_level"]) if "floor_level" in data else None
-    except ValueError as exc:
-        return fail(str(exc))
-    try:
         zone_id = int(data.get("zone_id"))
         rate = float(data.get("hourly_rate"))
         version = max(0, int(data.get("version")))
     except (TypeError, ValueError):
         return fail("参数不完整（区域、费率、版本号）")
     with DB() as db:
-        if floor is None:
-            current = db.query_one("SELECT floor_level FROM parking_space WHERE space_id=%s", (space_id,))
-            if not current:
-                return fail("车位不存在", 404)
-            floor = current["floor_level"]
+        zone = db.query_one("SELECT floor_level FROM parking_zone WHERE zone_id=%s", (zone_id,))
+        if not zone:
+            return fail("所属区域不存在", 404)
+        floor = zone["floor_level"]
         outs, _ = db.call("sp_update_space",
-                          (space_id, zone_id, data.get("space_no") or "", data.get("space_type") or "normal",
+                          (space_id, zone_id, str(data.get("space_sequence", data.get("space_no")) or ""), data.get("space_type") or "normal",
                            rate, data.get("status") or "free", version, floor),
                           ["new_version", "code", "msg"])
     code = int(outs.get("code") if outs.get("code") is not None else -1)
@@ -836,8 +827,12 @@ def api_admin_delete_space(space_id):
 @admin_required
 def api_admin_create_zone():
     data = request.get_json(silent=True) or {}
+    try:
+        floor = parse_floor(data.get('floor_level', 0))
+    except ValueError as exc:
+        return fail(str(exc))
     with DB() as db:
-        outs, _ = db.call("sp_create_zone", (data.get("zone_name") or "", data.get("location_desc") or ""),
+        outs, _ = db.call("sp_create_zone", (data.get("zone_name") or "", data.get("location_desc") or "", floor),
                           ["zone_id", "code", "msg"])
     resp, msg = proc_result(outs)
     if resp:
@@ -849,8 +844,16 @@ def api_admin_create_zone():
 @admin_required
 def api_admin_update_zone(zone_id):
     data = request.get_json(silent=True) or {}
+    try:
+        floor = parse_floor(data['floor_level']) if 'floor_level' in data else None
+    except ValueError as exc:
+        return fail(str(exc))
     with DB() as db:
-        outs, _ = db.call("sp_update_zone", (zone_id, data.get("zone_name") or "", data.get("location_desc") or ""),
+        if floor is None:
+            current=db.query_one('SELECT floor_level FROM parking_zone WHERE zone_id=%s',(zone_id,))
+            if not current: return fail('区域不存在',404)
+            floor=current['floor_level']
+        outs, _ = db.call("sp_update_zone", (zone_id, data.get("zone_name") or "", data.get("location_desc") or "", floor),
                           ["code", "msg"])
     resp, msg = proc_result(outs)
     if resp:
@@ -1179,7 +1182,7 @@ def api_admin_backups():
 DEEPSEEK_SYSTEM_PROMPT = """你是 ParkGo 智慧停车管理系统的内置 AI 助手“小泊”，用简洁、友好的中文回答用户问题。
 
 【系统事实】
-- 车位共 4 个区域、40 个标准车位；状态分：空闲(free)、已预约(reserved)、占用中(occupied)、维护中(maintenance)。
+- 区域数量和车位数量以实时数据库为准，不应固定为演示初始数量；状态分：空闲(free)、已预约(reserved)、占用中(occupied)、维护中(maintenance)。
 - 计费规则：15 分钟内免费，超出部分按小时向上取整，具体费率按车位所属区域/类型设置，以离场时数据库触发器计算结果为准。
 - 预约：先绑定车辆（最多 5 辆）→ 在车位总览选空闲车位预约并选择保留时长 → 在“我的预约”凭同一辆车、同一车位入场；超时未入场由事件自动过期并扣 5 分信用分（初始 100，范围 0~150）。
 - 临时停车：空闲车位可直接点“占用”；离场在“我的停车”点“离场结算”，触发器自动计算时长与费用并释放车位。
@@ -1187,7 +1190,9 @@ DEEPSEEK_SYSTEM_PROMPT = """你是 ParkGo 智慧停车管理系统的内置 AI �
 - 管理员端：数据概览、区域/车位/用户管理、预约记录、停车记录、操作日志、数据库对象与权限、一键备份。
 - 个人资料可修改本人姓名、手机号与密码；密码采用随机盐 + SHA-256 摘要，数据库不存明文。
 - 隐私脱敏：列表与展示中的手机号（138****0001）、车牌（鄂A****5）默认脱敏；
-  车主仅能在个人资料页、我的车辆编辑页查看/修改本人的完整值，管理员可在用户或记录详情中按需查看明文。
+  车主可以在个人资料、我的车辆、我的预约及我的停车中点击眼睛查看或隐藏本人的完整信息，管理员按权限查看；操作提示为居中确认弹窗。
+- 新增区域时设置楼层，车位自动继承；选择区域后只填数字序号，完整编号自动拼接，序号框按区域最大序号加一提示。
+- /admin/ 和 /owner/ 是角色入口；每个标签页独立会话，多个同角色用户也能同时登录，退出互不影响。
 - 不要向用户输出完整手机号或完整车牌，也不要编造脱敏以外的敏感信息。
 
 【回答要求】

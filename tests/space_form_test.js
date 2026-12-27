@@ -1,0 +1,23 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname,'../web/js/app.js'),'utf8');
+let modal, submitted;
+const fields = Object.fromEntries(['sfZone','sfNo','sfPreview','sfZoneFloor','sfType','sfRate'].map(id=>['#'+id,{value:'',events:{},addEventListener(name,fn){this.events[name]=fn;}}]));
+fields['#sfZone'].value='1'; fields['#sfType'].value='normal'; fields['#sfRate'].value='5';
+const state={zones:[{zone_id:1,zone_code:'A',zone_name:'A区',floor_level:0,next_sequence:16},{zone_id:2,zone_code:'B',zone_name:'B区',floor_level:-1,next_sequence:11}],filters:{},editing:{}};
+const context=vm.createContext({state,$:id=>fields[id],esc:String,SPACE_TYPE:{normal:'普通'},floorLabel:n=>String(n),openModal:options=>{modal=options;},api:async(url,options)=>{submitted=options.body;},showNotice:()=>{},closeModal:()=>{},loadAdminSpaces:()=>{}});
+vm.runInContext(source.slice(source.indexOf('function spaceFormModal('),source.indexOf('function toggleMaintenance(')),context);
+(async()=>{
+ vm.runInContext('spaceFormModal(null)',context);
+ assert.equal(fields['#sfNo'].placeholder,'16');
+ assert(!modal.body.includes('id="sfFloor"'));
+ assert(!modal.body.includes('sfPreview') && !modal.body.includes('sfZoneFloor'));
+ fields['#sfZone'].value='2'; fields['#sfZone'].events.change();
+ assert.equal(fields['#sfNo'].placeholder,'11');
+ assert.equal(fields['#sfNo'].value,'','suggestion must not overwrite the user input');
+ fields['#sfNo'].value='002';fields['#sfNo'].events.input();
+ await modal.onOk();assert.equal(submitted.space_sequence,'002');assert.equal(submitted.zone_id,2);assert(!('floor_level' in submitted));
+ console.log('PASS: A16/B11 dynamic hints, no extra hints, no floor input/payload, preserved input');
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -23,25 +23,31 @@ class LayoutApiTests(unittest.TestCase):
         self.auth.stop()
         self.db_patch.stop()
 
-    def test_explicit_floor_and_default(self):
-        for floor in (-20, -2, 0, 3, 100):
-            with self.subTest(floor=floor):
-                response = self.client.post('/api/admin/spaces', json={**self.payload, "floor_level": floor})
+    def test_space_floor_is_always_inherited_from_zone(self):
+        for submitted in ({}, {'floor_level': 3}, {'floor_level': 'B1'}):
+            with self.subTest(submitted=submitted):
+                response = self.client.post('/api/admin/spaces', json={**self.payload, **submitted})
                 self.assertEqual(response.status_code, 200)
-                self.assertEqual(self.db.call.call_args.args[1][-1], floor)
-        self.client.post('/api/admin/spaces', json=self.payload)
-        self.assertEqual(self.db.call.call_args.args[1][-1], 0)
+                self.assertEqual(self.db.call.call_args.args[1][-1], -2)
+                response = self.client.put('/api/admin/spaces/9', json={**self.payload, **submitted})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.db.call.call_args.args[1][-1], -2)
 
-    def test_invalid_floors(self):
-        for value in (True, None, 1.5, "B1", -21, 101):
-            with self.subTest(value=value):
-                self.assertEqual(self.client.post('/api/admin/spaces', json={**self.payload, "floor_level": value}).status_code, 400)
-                self.assertEqual(self.client.put('/api/admin/spaces/9', json={**self.payload, "floor_level": value}).status_code, 400)
+    def test_missing_zone_rejects_space_write(self):
+        self.db.query_one.return_value = None
+        self.assertEqual(self.client.post('/api/admin/spaces', json=self.payload).status_code, 404)
+        self.assertEqual(self.client.put('/api/admin/spaces/9', json=self.payload).status_code, 404)
         self.db.call.assert_not_called()
 
-    def test_legacy_update_retains_floor(self):
-        self.assertEqual(self.client.put('/api/admin/spaces/9', json=self.payload).status_code, 200)
+    def test_zone_floor_creation_and_legacy_edit(self):
+        self.db.call.return_value = ({'zone_id': 7, 'code': 0, 'msg': 'OK'}, None)
+        response = self.client.post('/api/admin/zones', json={'zone_name':'Test','floor_level':-2})
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(self.db.call.call_args.args[1][-1], -2)
+        response = self.client.put('/api/admin/zones/7', json={'zone_name':'Test'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.db.call.call_args.args[1][-1], -2)
+        self.assertEqual(self.client.post('/api/admin/zones', json={'zone_name':'Test','floor_level':101}).status_code, 400)
 
     def test_floor_query_validates_and_binds(self):
         self.assertEqual(self.client.get('/api/spaces?floor_level=B1').status_code, 400)

@@ -37,6 +37,8 @@ INSERT INTO parking_zone (zone_name, location_desc) VALUES
 ('C区·地下车库',       '图书馆地下负一层'),
 ('D区·临时停车区',     '南门访客通道旁');
 
+UPDATE parking_zone SET zone_code=LEFT(zone_name,1), floor_level=CASE WHEN zone_name='C区·地下车库' THEN -1 ELSE 0 END;
+
 -- ---------------------------------------------------------------------
 -- 3. 车位（共 40 个）
 -- ---------------------------------------------------------------------

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../web/js/app.js'), 'utf8');
-const apiSource = source.slice(source.indexOf('async function api('), source.indexOf('/* ---------------------------- Toast'));
+const apiSource = source.slice(source.indexOf('async function api('), source.indexOf('/* ---------------------------- Notices'));
 const syncSource = source.slice(source.indexOf('let sessionSyncPromise'), source.indexOf('function showLogin('));
 const storageSource = source.slice(source.indexOf('const TAB_SESSION_KEY'), source.indexOf('/* ============================ 1.'));
 const response = (status, data) => ({status, ok:status >= 200 && status < 300, json:async () => data});
@@ -24,7 +24,7 @@ async function scenario(current, serverUser, mutationStatus = 200, prefix = '') 
   };
   context.showApp = user => { context.state.user = user; };
   context.showLogin = () => { context.state.user = null; };
-  context.toast = message => context.notices.push(message);
+  context.showNotice = message => context.notices.push(message);
   vm.createContext(context);
   vm.runInContext(storageSource + apiSource + syncSource, context);
   let error;

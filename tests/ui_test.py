@@ -34,13 +34,25 @@ errors = []
 steps = []
 
 
+def dismiss_notices(page):
+    for _ in range(10):
+        notice = page.locator('dialog.notice-dialog[open]').last
+        if not notice.count():
+            return
+        print('   操作提示:', notice.locator('p').inner_text())
+        notice.get_by_role('button', name='确定', exact=True).click()
+    raise AssertionError('提示弹窗过多，检查是否重复报错')
+
+
 def shot(page, name):
+    dismiss_notices(page)
     path = os.path.join(SHOTS, name)
     page.screenshot(path=path, full_page=False)
     print("   screenshot:", name)
 
 
 def step(msg):
+    dismiss_notices(page)
     steps.append(msg)
     print("[STEP]", msg)
 
@@ -82,12 +94,12 @@ with sync_playwright() as p:
     step("确认预约")
     page.locator('#modalRoot button[type=submit]').click()
     page.wait_for_timeout(900)
-    toast_text = ""
+    notice_text = ""
     try:
-        toast_text = page.locator("#toastRoot .toast .t-msg").last.inner_text(timeout=2000)
+        notice_text = page.locator("dialog.notice-dialog[open] p").last.inner_text(timeout=2000)
     except Exception:
         pass
-    print("   预约提示:", toast_text)
+    print("   预约提示:", notice_text)
     shot(page, "04_after_reserve.png")
 
     # ---------- 4. 我的预约 ----------
@@ -115,7 +127,7 @@ with sync_playwright() as p:
     page.locator('#modalRoot button[type=submit]').click()
     page.wait_for_timeout(1200)
     try:
-        print("   结算提示:", page.locator("#toastRoot .toast .t-msg").last.inner_text(timeout=2000))
+        print("   结算提示:", page.locator("dialog.notice-dialog[open] p").last.inner_text(timeout=2000))
     except Exception:
         pass
     shot(page, "08_after_exit.png")

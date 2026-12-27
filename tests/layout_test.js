@@ -7,9 +7,10 @@ const source = fs.readFileSync(path.join(__dirname, '../web/js/app.js'), 'utf8')
 const state = {
   user: {user_id: 1}, filters: {}, selectedFloor: 0,
   zones: [
-    {zone_id: 1, zone_name: 'A区·东侧', floors: [{floor_level: 0}]},
-    {zone_id: 2, zone_name: 'A区·西侧', floors: [{floor_level: 0}, {floor_level: -2}]},
-    {zone_id: 3, zone_name: '新区域<script>', floors: []},
+    {zone_id: 1, zone_name: 'A区·东侧', floor_level: 0},
+    {zone_id: 2, zone_name: 'A区·西侧', floor_level: -2},
+    {zone_id: 4, zone_name: 'A区·另一区域', floor_level: 0},
+    {zone_id: 3, zone_name: '新区域<script>', floor_level: 0},
   ],
   allSpaces: [],
 };
@@ -18,7 +19,7 @@ const slot = (id, zone, floor, no, type = 'normal') => ({
   space_type: type, status: 'free', hourly_rate: 5,
 });
 state.allSpaces = Array.from({length: 13}, (_, i) => slot(i + 1, 1, 0, 'A' + (i + 1)));
-state.allSpaces.push(slot(20, 2, 0, '西01', 'vip'), slot(21, 2, -2, 'B201'));
+state.allSpaces.push(slot(20, 4, 0, '西01', 'vip'), slot(21, 2, -2, 'B201'));
 const ctx = vm.createContext({state, Number, String, Set,
   esc: value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
   money: n => '¥' + n, maskPlate: s => s,
@@ -52,7 +53,8 @@ assert(run('renderSpaceGrid()').includes('本区域尚未添加车位'));
 state.filters.zone_id = '2';
 state.allSpaces = state.allSpaces.filter(sp => sp.space_id !== 21);
 run('syncFloorSelection()');
-assert.equal(state.selectedFloor, 0, 'removed floor falls back to an existing floor');
+assert.equal(state.selectedFloor, -2, 'empty zone retains its configured floor');
+assert(run('renderSpaceGrid()').includes('本区域尚未添加车位'));
 console.log('PASS: floor isolation, same-prefix regions, empty regions, unlimited grid size, natural ordering, escaped names, grid filtering, deleted-floor fallback');
 
 assert(!source.includes('renderParkingMap') && !source.includes('space-view'), 'diagram and view switch have been removed');

@@ -1,7 +1,7 @@
 /* =====================================================================
    ParkGo · 智慧停车管理系统 前端逻辑（原生 JavaScript，无第三方依赖）
    结构：
-     1. 工具函数（API / 格式化 / Toast / Modal）
+     1. 工具函数（API / 格式化 / 提示弹窗 / 表单弹窗）
      2. 全局状态与常量文案
      3. 登录注册
      4. 车主端：车位总览 / 我的预约 / 我的停车 / 我的车辆
@@ -133,7 +133,7 @@ async function api(path, { method = 'GET', body = null, silent = false } = {}) {
   if (method !== 'GET' && !['/api/login', '/api/register', '/api/logout', '/api/session/fork'].includes(path)) {
     if (await synchronizeSession()) {
       const err = new Error('登录账号或权限已发生变化，页面已同步，请使用当前账号重新操作；新增车位需要管理员登录');
-      if (!silent) toast(err.message, 'warn');
+      if (!silent) showNotice(err.message, 'warn');
       throw err;
     }
   }
@@ -147,7 +147,7 @@ async function api(path, { method = 'GET', body = null, silent = false } = {}) {
     });
   } catch (e) {
     const err = new Error('无法连接服务器，请确认后端已启动');
-    if (!silent) toast(err.message, 'error');
+    if (!silent) showNotice(err.message, 'error');
     throw err;
   }
   let data = null;
@@ -163,7 +163,7 @@ async function api(path, { method = 'GET', body = null, silent = false } = {}) {
     const err = new Error((data && data.message) || ('请求失败（HTTP ' + res.status + '）'));
     err.status = res.status;
     err.payload = data;
-    if (!silent) toast(err.message, 'error');
+    if (!silent) showNotice(err.message, 'error');
     throw err;
   }
   if (data.data?.session_token) saveTabSession(data.data.session_token);
@@ -171,10 +171,10 @@ async function api(path, { method = 'GET', body = null, silent = false } = {}) {
   return data.data;
 }
 
-/* ---------------------------- Toast ---------------------------- */
+/* ---------------------------- Notices ---------------------------- */
 const noticeQueue = [];
 let noticeOpen = false;
-function toast(msg, type = 'success') {
+function showNotice(msg, type = 'success') {
   noticeQueue.push({msg, type});
   showNextNotice();
 }
@@ -294,12 +294,12 @@ const TAB_HEAD = {
   'parking': ['我的停车', '当前占用车位的实时计费与离场结算，以及历史停车记录'],
   'vehicles': ['我的车辆', '绑定并管理本人名下车辆，预约和入场时选择对应车辆'],
   'dashboard': ['数据概览', '车位使用率、营收统计与在停车辆实时监控'],
-  'admin-spaces': ['车位管理', '车位的新增、编辑、维护上下架与删除（乐观锁保护）'],
+  'admin-spaces': ['车位管理', '管理车位信息和使用状态'],
   'admin-zones': ['区域管理', '维护停车区域信息，新增区域将自动出现在车位分布中'],
   'admin-users': ['用户管理', '管理账号角色、启用状态、信用分与密码重置'],
   'admin-res': ['预约记录', '全部用户的预约单及状态'],
   'admin-rec': ['停车记录', '全部停车（占用）记录与费用明细'],
-  'admin-logs': ['操作日志', '由触发器自动记录的业务审计日志'],
+  'admin-logs': ['操作日志', '查看操作记录'],
   'admin-db': ['数据库对象与权限', '表、视图、存储过程、触发器、事件、账号授权与备份'],
   'profile': ['个人资料', '查看与修改本人的真实姓名、手机号和登录密码'],
 };
@@ -340,7 +340,7 @@ async function synchronizeSession(notify = false) {
       if (response.status === 401) {
         clearTabSession();
         const changed = !!state.user;
-        if (changed) { showLogin(); if (notify) toast('登录状态已改变，请重新登录', 'warn'); }
+        if (changed) { showLogin(); if (notify) showNotice('登录状态已改变，请重新登录', 'warn'); }
         return changed;
       }
       if (!response.ok) return false;
@@ -350,7 +350,7 @@ async function synchronizeSession(notify = false) {
       const changed = !state.user || Number(current.user_id) !== Number(state.user.user_id) || current.role !== state.user.role;
       if (changed) {
         showApp(current);
-        if (notify) toast('登录账号已切换为 ' + current.username + '，页面已同步', 'warn');
+        if (notify) showNotice('登录账号已切换为 ' + current.username + '，页面已同步', 'warn');
       }
       return changed;
     } catch (e) { return false; }
@@ -417,7 +417,10 @@ function floorLabel(level) {
   return n === 0 ? '地面层' : n < 0 ? '地下' + label + '层 · B' + Math.abs(n) : '地上' + label + '层 · F' + n;
 }
 function floorOptions(selected, all = false) {
-  const levels = [...new Set([0, -1, -2, 1, 2, Number(selected), ...(state.zones || []).flatMap(z => (z.floors || []).map(f => Number(f.floor_level)))])].sort((a, b) => b - a);
+  const values = state.zones.map(zone => Number(zone.floor_level || 0));
+  if (selected !== '' && selected != null) values.push(Number(selected));
+  if (!values.length) values.push(0);
+  const levels = [...new Set(values)].sort((a,b) => b-a);
   return (all ? '<option value="">全部楼层</option>' : '') + levels.map(n => '<option value="' + n + '"' + (String(selected) === String(n) ? ' selected' : '') + '>' + floorLabel(n) + '</option>').join('');
 }
 function floorSpaces() {
@@ -428,7 +431,7 @@ function matchesSpaceFilters(sp) {
 }
 function syncFloorSelection() {
   const inZone = (state.allSpaces || []).filter(sp => !state.filters.zone_id || String(sp.zone_id) === String(state.filters.zone_id));
-  const levels = [...new Set(inZone.map(sp => Number(sp.floor_level)))];
+  const levels = [...new Set([...inZone.map(sp => Number(sp.floor_level)), ...state.zones.filter(z => !state.filters.zone_id || String(z.zone_id) === String(state.filters.zone_id)).map(z => Number(z.floor_level || 0))])];
   if (!levels.includes(Number(state.selectedFloor))) state.selectedFloor = levels.includes(0) ? 0 : (levels.sort((a,b) => b-a)[0] ?? 0);
   state.spaces = floorSpaces().filter(matchesSpaceFilters);
 }
@@ -507,7 +510,7 @@ function renderOwnerSpaces() {
 /* ---------------------- 楼层导航与区域车位网格 ---------------------- */
 function renderFloorNavigation() {
   const spaces = (state.allSpaces || []).filter(sp => !state.filters.zone_id || String(sp.zone_id) === String(state.filters.zone_id));
-  const levels = [...new Set(spaces.map(sp => Number(sp.floor_level)))].sort((a,b) => b-a);
+  const levels = [...new Set([...spaces.map(sp => Number(sp.floor_level)), ...state.zones.filter(z => !state.filters.zone_id || String(z.zone_id) === String(state.filters.zone_id)).map(z => Number(z.floor_level || 0))])].sort((a,b) => b-a);
   if (!levels.length) levels.push(0);
   return '<div class="floor-navigation" role="group" aria-label="选择停车楼层">' + levels.map(level => {
     const list = spaces.filter(sp => Number(sp.floor_level) === level);
@@ -521,7 +524,7 @@ function renderSpaceGrid() {
   const pending = (state.myRes || []).find(r => r.status === 'pending');
   const zones = state.zones.filter(zone => (!state.filters.zone_id || String(zone.zone_id) === String(state.filters.zone_id)) &&
     (onFloor.some(sp => Number(sp.zone_id) === Number(zone.zone_id)) ||
-      (!(state.allSpaces || []).some(sp => Number(sp.zone_id) === Number(zone.zone_id)) && Number(state.selectedFloor) === 0)));
+      (!(state.allSpaces || []).some(sp => Number(sp.zone_id) === Number(zone.zone_id)) && Number(state.selectedFloor) === Number(zone.floor_level || 0))));
   if (!zones.length) return '<div class="empty">当前楼层暂无车位</div>';
   return '<div class="zone-grids">' + zones.map(zone => {
     const all = onFloor.filter(sp => Number(sp.zone_id) === Number(zone.zone_id));
@@ -590,18 +593,18 @@ async function openReserveModal(spaceId) {
   }
   const myPending = (state.myRes || []).find((r) => r.status === 'pending');
   if (myPending) {
-    toast('您已有待使用的预约（' + myPending.space_no + '），请先取消或完成入场', 'warn');
+    showNotice('您已有待使用的预约（' + myPending.space_no + '），请先取消或完成入场', 'warn');
     return;
   }
   if (!state.vehicles.length) {
-    toast('请先绑定车辆后再预约', 'warn');
+    showNotice('请先绑定车辆后再预约', 'warn');
     switchTab('vehicles');
     return;
   }
   // 仅可预约与车位类型匹配的车辆
   const usable = state.vehicles.filter((v) => !(sp.space_type === 'new_energy' && v.vehicle_type !== 'new_energy'));
   if (!usable.length) {
-    toast('该车位为新能源专用车位，请先绑定新能源车辆', 'warn');
+    showNotice('该车位为新能源专用车位，请先绑定新能源车辆', 'warn');
     return;
   }
   const body =
@@ -619,7 +622,6 @@ async function openReserveModal(spaceId) {
       '</div></div>';
   openModal({
     title: '预约车位 ' + esc(sp.space_no),
-    sub: '调用存储过程 sp_reserve_space（行锁 + 事务，保证同一车位不会被重复预约）',
     body,
     foot: '<button type="button" class="btn" data-act="close-modal">取消</button>' +
           '<button type="submit" class="btn primary">确认预约</button>',
@@ -629,10 +631,10 @@ async function openReserveModal(spaceId) {
       try {
         const data = await api('/api/reservations', { method: 'POST', body: { space_id: sp.space_id, vehicle_id: Number(vehicleId), hold_minutes: Number(hold) } });
         closeModal();
-        toast('预约成功！预约单号 ' + data.res_id + '，已为您保留 ' + hold + ' 分钟');
+        showNotice('预约成功！预约单号 ' + data.res_id + '，已为您保留 ' + hold + ' 分钟');
         refreshSpaces();
         refreshCredit();
-      } catch (e) { /* toast 已提示 */ }
+      } catch (e) { /* showNotice 已提示 */ }
     },
   });
 }
@@ -643,13 +645,13 @@ async function openOccupyModal(spaceId) {
   if (!sp) return;
   if (!state.vehicles.length) state.vehicles = (await api('/api/vehicles')).list;
   if (!state.vehicles.length) {
-    toast('请先绑定车辆后再入场', 'warn');
+    showNotice('请先绑定车辆后再入场', 'warn');
     switchTab('vehicles');
     return;
   }
   const usable = state.vehicles.filter((v) => !(sp.space_type === 'new_energy' && v.vehicle_type !== 'new_energy'));
   if (!usable.length) {
-    toast('该车位为新能源专用车位，仅限新能源车辆停放', 'warn');
+    showNotice('该车位为新能源专用车位，仅限新能源车辆停放', 'warn');
     return;
   }
   const myPending = (state.myRes || []).find((r) => r.status === 'pending');
@@ -659,7 +661,7 @@ async function openOccupyModal(spaceId) {
     : '';
   const body = pendingHint +
     '<div class="modal-note">车位 <b>' + esc(sp.space_no) + '</b>（' + esc(sp.zone_name) + ' · ' + floorLabel(sp.floor_level) + '）· 费率 <b>' + money(sp.hourly_rate) + '/小时</b><br>' +
-      '点击“确认入场”后，触发器会把车位状态改为“占用中”，并生成一条停车记录开始计费。</div>' +
+      '确认入场后开始计费。</div>' +
     (myPending ? '' :
     '<div class="field"><label>选择入场车辆</label><div class="vehicle-pick">' +
       usable.map((v, i) =>
@@ -669,7 +671,6 @@ async function openOccupyModal(spaceId) {
     '</div></div>');
   openModal({
     title: '占用车位 ' + esc(sp.space_no),
-    sub: '调用存储过程 sp_occupy_space（临时停车占用 / 核销预约占用）',
     body,
     foot: '<button type="button" class="btn" data-act="close-modal">取消</button>' +
           (myPending ? '' : '<button type="submit" class="btn primary">确认入场</button>'),
@@ -679,9 +680,9 @@ async function openOccupyModal(spaceId) {
       try {
         const data = await api('/api/parking/occupy', { method: 'POST', body: { space_id: sp.space_id, vehicle_id: Number(vehicleId) } });
         closeModal();
-        toast(data.msg || '入场成功');
+        showNotice(data.msg || '入场成功');
         refreshSpaces();
-      } catch (e) { /* toast 已提示 */ }
+      } catch (e) { /* showNotice 已提示 */ }
     },
   });
 }
@@ -736,10 +737,10 @@ function renderMyReservations() {
   $('#view').innerHTML =
     (pendingCnt
       ? '<div class="card card-pad" style="display:flex;align-items:center;gap:12px;border-left:4px solid var(--amber);background:linear-gradient(90deg,#fffaf0,#fff)">' +
-        '<div style="flex:1"><b>您有 ' + pendingCnt + ' 个待使用的预约</b><span class="muted"> · 请在保留时间内前往对应车位并点击“立即入场占用”；超时将由定时事件自动过期并扣 5 分信用分</span></div></div>'
+        '<div style="flex:1"><b>您有 ' + pendingCnt + ' 个待使用的预约</b><span class="muted"> · 请在保留时间内前往对应车位并点击“立即入场占用”；超时将过期并扣 5 分信用分</span></div></div>'
       : '') +
     '<div class="card">' +
-      '<div class="card-head"><div><h3>预约记录</h3><div class="sub">共 ' + list.length + ' 条 · 状态由触发器自动联动车位释放</div></div>' +
+      '<div class="card-head"><div><h3>预约记录</h3><div class="sub">共 ' + list.length + ' 条</div></div>' +
         '<button class="btn sm" data-act="refresh">刷新</button></div>' +
       (list.length
         ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>预约单号</th><th>车位</th><th>车辆</th><th>开始时间</th><th>保留截止</th><th>剩余时间</th><th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
@@ -751,14 +752,14 @@ function renderMyReservations() {
 function cancelReservation(resId, spaceNo) {
   confirmModal({
     title: '取消预约 #' + resId,
-    html: '确定取消车位 <b>' + esc(spaceNo || '') + '</b> 的预约吗？取消后触发器会立即把车位释放为空闲，不扣信用分。',
+    html: '确定取消车位 <b>' + esc(spaceNo || '') + '</b> 的预约吗？取消后释放车位，不扣信用分。',
     okText: '确认取消预约',
     okClass: 'danger',
     onOk: async () => {
       try {
         await api('/api/reservations/' + resId + '/cancel', { method: 'POST' });
         closeModal();
-        toast('预约已取消，车位已释放');
+        showNotice('预约已取消，车位已释放');
         reloadTab();
       } catch (e) { /* ignore */ }
     },
@@ -768,7 +769,7 @@ function cancelReservation(resId, spaceNo) {
 function enterReserved(spaceId, vehicleId, resId) {
   openModal({
     title: '凭预约入场占用',
-    sub: '核销预约单 #' + (resId || '—') + '，调用存储过程 sp_occupy_space',
+    sub: '核销预约单 #' + (resId || '—') + '',
     body: '<div class="modal-note">系统将校验您的有效预约：必须前往预约的车位、使用预约时绑定的车辆入场。<br>入场后车位状态变为 <b>占用中</b>，预约单变为 <b>已核销</b>，并开始计费（15 分钟内免费）。</div>',
     foot: '<button type="button" class="btn" data-act="close-modal">取消</button>' +
           '<button type="submit" class="btn primary">确认入场</button>',
@@ -776,7 +777,7 @@ function enterReserved(spaceId, vehicleId, resId) {
       try {
         const data = await api('/api/parking/occupy', { method: 'POST', body: { space_id: Number(spaceId), vehicle_id: Number(vehicleId) } });
         closeModal();
-        toast(data.msg || '入场成功');
+        showNotice(data.msg || '入场成功');
         if (state.tab === 'reservations') switchTab('parking');
         else reloadTab();
       } catch (e) { /* ignore */ }
@@ -823,7 +824,7 @@ function renderMyParking() {
 
   $('#view').innerHTML =
     (heroes || '<div class="card"><div class="empty"><span class="big">🚗</span>当前没有正在停放的车辆，可在“车位总览”选择空闲车位直接占用入场</div></div>') +
-    '<div class="card"><div class="card-head"><div><h3>历史停车记录</h3><div class="sub">费用与时长由 BEFORE UPDATE 触发器在离场时自动计算</div></div>' +
+    '<div class="card"><div class="card-head"><div><h3>历史停车记录</h3></div>' +
       '<button class="btn sm" data-act="refresh">刷新</button></div>' +
       (history.length
         ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>记录号</th><th>车位</th><th>车牌</th><th>入场</th><th>离场</th><th>时长</th><th class="num">费用</th><th>状态</th><th>类型</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
@@ -841,8 +842,7 @@ function exitParking(recordId, plate) {
   }
   openModal({
     title: '离场结算确认',
-    sub: '调用存储过程 sp_exit_parking → 触发器计算时长与费用并释放车位',
-    body: '<div class="modal-note">车辆 <b>' + esc(plate || '') + '</b>' + (a ? '，车位 <b>' + esc(a.space_no) + '</b>' : '') + '<br>离场后车位将立即释放为空闲，费用以数据库触发器计算结果为准（15 分钟内免费）。</div>' +
+    body: '<div class="modal-note">车辆 <b>' + esc(plate || '') + '</b>' + (a ? '，车位 <b>' + esc(a.space_no) + '</b>' : '') + '<br>离场后车位将立即释放为空闲，15 分钟内免费。</div>' +
       '<div class="fee-preview"><span class="lbl">当前预估（' + durationText(mins) + '）</span><span class="val">' + money(est) + '</span></div>',
     foot: '<button type="button" class="btn" data-act="close-modal">再等等</button>' +
           '<button type="submit" class="btn primary">确认离场并支付</button>',
@@ -850,7 +850,7 @@ function exitParking(recordId, plate) {
       try {
         const data = await api('/api/parking/' + recordId + '/exit', { method: 'POST' });
         closeModal();
-        toast(data.msg || '离场结算成功');
+        showNotice(data.msg || '离场结算成功');
         reloadTab();
       } catch (e) { /* ignore */ }
     },
@@ -876,7 +876,7 @@ function renderVehicles() {
     '</div>').join('');
   $('#view').innerHTML =
     '<div class="card"><div class="card-head"><div><h3>我的车辆（' + state.vehicles.length + ' / 5）</h3>' +
-      '<div class="sub">车牌号与归属关系由数据库触发器校验，每辆车最多预约一个车位</div></div>' +
+      '</div>' +
       '<button class="btn primary sm" data-act="add-vehicle">＋ 绑定车辆</button></div>' +
       '<div class="vehicle-grid">' + cards +
         '<div class="vehicle add" data-act="add-vehicle" role="button">＋ 添加新车辆</div>' +
@@ -893,7 +893,7 @@ function vehicleModal(vehicle) {
     '</select></div>' +
     '<div class="field-row"><div class="field"><label>品牌型号</label><input type="text" id="vfBrand" placeholder="如 比亚迪汉" value="' + esc(v.brand) + '"></div>' +
     '<div class="field"><label>颜色</label><input type="text" id="vfColor" placeholder="如 黑色" value="' + esc(v.color) + '"></div></div>' +
-    '<p class="form-hint">新能源车辆才可以预约/占用“新能源专用车位”。点击眼睛查看或修改车牌，再次点击隐藏。</p>';
+    '<p class="form-hint">新能源专用车位仅限新能源车辆。</p>';
   openModal({
     title: isEdit ? '编辑车辆' : '绑定新车辆',
     body,
@@ -915,7 +915,7 @@ function vehicleModal(vehicle) {
         if (isEdit) await api('/api/vehicles/' + v.vehicle_id, { method: 'PUT', body: payload });
         else await api('/api/vehicles', { method: 'POST', body: payload });
         closeModal();
-        toast(isEdit ? '车辆信息已更新' : '车辆绑定成功');
+        showNotice(isEdit ? '车辆信息已更新' : '车辆绑定成功');
         loadVehicles();
       } catch (e) { /* ignore */ }
     },
@@ -990,7 +990,7 @@ function renderDashboard() {
       statCard('今日订单', ov.today.order_cnt, '单', '今日营收 ' + money(ov.today.fee), 'violet', 'list') +
       statCard('累计营收', money(ov.revenue.total_fee).replace('¥', ''), '元', '累计完成 ' + ov.revenue.order_cnt + ' 单', 'green', 'chart') +
     '</div>' +
-    '<div class="card"><div class="card-head"><div><h3>近 7 天营收趋势</h3><div class="sub">数据来源：视图 v_daily_revenue + 存储过程 sp_daily_revenue(7)</div></div>' +
+    '<div class="card"><div class="card-head"><div><h3>近 7 天营收趋势</h3></div>' +
       '<span class="pill ok">合计 ' + money(bars.reduce((a, b) => a + b.fee, 0)) + '</span></div>' +
       '<div class="chart">' + bars.map((b) =>
         '<div class="bar-col" title="' + b.date + ' · ' + b.cnt + ' 单 · ' + money(b.fee) + '">' +
@@ -999,12 +999,12 @@ function renderDashboard() {
           '<div class="bar-label">' + b.date.slice(5) + '</div></div>').join('') +
       '</div></div>' +
     '<div class="obj-grid">' +
-      '<div class="card"><div class="card-head"><div><h3>各区域车位使用情况</h3><div class="sub">视图 v_space_summary</div></div></div>' +
+      '<div class="card"><div class="card-head"><div><h3>各区域车位使用情况</h3></div></div>' +
         '<div class="table-wrap"><table class="tbl"><thead><tr><th>区域</th><th class="num">总数</th><th class="num">空闲</th><th class="num">已预约</th><th class="num">占用</th><th class="num">维护</th><th>使用率</th></tr></thead><tbody>' + zoneRows + '</tbody></table></div></div>' +
-      '<div class="card"><div class="card-head"><div><h3>用户消费排行</h3><div class="sub">存储过程 sp_user_spending(8)</div></div></div>' +
+      '<div class="card"><div class="card-head"><div><h3>用户消费排行</h3></div></div>' +
         (spendRows ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>#</th><th>用户</th><th class="num">订单</th><th class="num">总时长</th><th class="num">消费</th><th class="num">信用分</th></tr></thead><tbody>' + spendRows + '</tbody></table></div>' : '<div class="empty">暂无已完成订单</div>') + '</div>' +
     '</div>' +
-    '<div class="card"><div class="card-head"><div><h3>实时在停车辆</h3><div class="sub">视图 v_active_parking（含实时预估费用）</div></div>' +
+    '<div class="card"><div class="card-head"><div><h3>实时在停车辆</h3></div>' +
       '<span class="pill ' + (ov.active_parking.length ? 'occupied' : 'free') + '">' + ov.active_parking.length + ' 辆在停</span></div>' +
       (activeRows ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>车牌</th><th>车主</th><th>车位</th><th>入场时间</th><th>已停时长</th><th class="num">预估费用</th><th>类型</th></tr></thead><tbody>' + activeRows + '</tbody></table></div>' : '<div class="empty">当前没有正在停放的车辆</div>') +
     '</div>';
@@ -1050,7 +1050,7 @@ function renderAdminSpaces() {
 
   $('#view').innerHTML =
     '<div class="card"><div class="card-head">' +
-      '<div><h3>车位列表（' + list.length + ' 个）</h3><div class="sub">修改/维护通过 sp_update_space 并使用 version 乐观锁；新增、删除同样由存储过程完成</div></div>' +
+      '<div><h3>车位列表（' + list.length + ' 个）</h3></div>' +
       '<div class="toolbar">' +
         '<select data-filter="zone_id"><option value="">全部区域</option>' + state.zones.map((z) => '<option value="' + z.zone_id + '"' + (String(f.zone_id) === String(z.zone_id) ? ' selected' : '') + '>' + esc(z.zone_name) + '</option>').join('') + '</select>' +
         '<select data-filter="status"><option value="">全部状态</option>' + Object.entries(SPACE_STATUS).map(([k, v]) => '<option value="' + k + '"' + (f.status === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
@@ -1066,20 +1066,20 @@ function renderAdminSpaces() {
 }
 
 function spaceFormModal(space) {
-  const s = space || { zone_id: state.zones[0]?.zone_id, space_no: '', space_type: 'normal', hourly_rate: 5, status: 'free', version: 0, floor_level: state.filters.floor_level || 0 };
+  const s = space || { zone_id: state.zones[0]?.zone_id, space_no: '', space_type: 'normal', hourly_rate: 5, status: 'free', version: 0 };
   const isEdit = !!space;
+  const originalPrefix = state.zones.find(z => Number(z.zone_id) === Number(s.zone_id))?.zone_code || '';
+  const initialSequence = isEdit ? String(s.space_no).slice(originalPrefix.length) : '';
   const body =
     '<div class="field-row"><div class="field"><label>所属区域</label><select id="sfZone">' +
-      state.zones.map((z) => '<option value="' + z.zone_id + '"' + (Number(s.zone_id) === Number(z.zone_id) ? ' selected' : '') + '>' + esc(z.zone_name) + '</option>').join('') + '</select></div>' +
-    '<div class="field"><label>车位编号</label><input type="text" id="sfNo" placeholder="如 A16" maxlength="10" value="' + esc(s.space_no) + '" required></div></div>' +
-    '<div class="field"><label>所属楼层</label><input type="number" id="sfFloor" min="-20" max="100" step="1" value="' + Number(s.floor_level || 0) + '" required><p class="form-hint">0 为地面，-1 为地下一层，-2 为地下二层，1 为地上一层。保存后自动显示在对应楼层的车位网格中。</p></div>' +
+      state.zones.map((z) => '<option value="' + z.zone_id + '"' + (Number(s.zone_id) === Number(z.zone_id) ? ' selected' : '') + '>' + esc(z.zone_name) + '（' + esc(z.zone_code || '') + '）</option>').join('') + '</select></div>' +
+    '<div class="field"><label>数字序号</label><input type="text" inputmode="numeric" pattern="[0-9]+" id="sfNo" placeholder="如 2 或 02" maxlength="9" value="' + esc(initialSequence) + '" required></div></div>' +
     '<div class="field-row"><div class="field"><label>车位类型</label><select id="sfType">' +
       Object.entries(SPACE_TYPE).map(([k, v]) => '<option value="' + k + '"' + (s.space_type === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>' +
     '<div class="field"><label>费率（元/小时）</label><input type="number" id="sfRate" step="0.5" min="0" max="9999" value="' + esc(s.hourly_rate) + '" required></div></div>' +
     (isEdit
-      ? '<div class="field"><label>状态</label><select id="sfStatus"><option value="free"' + (s.status === 'free' ? ' selected' : '') + '>空闲</option><option value="maintenance"' + (s.status === 'maintenance' ? ' selected' : '') + '>维护中</option></select></div>' +
-        '<div class="modal-note">本次修改携带乐观锁版本号 <b>v' + s.version + '</b>（<span class="mono">UPDATE ... WHERE space_id=? AND version=?</span>）。若期间被他人修改，将提示版本冲突并需要刷新重试。</div>'
-      : '<div class="modal-note">新增车位的初始状态为 <b>空闲</b>，可直接被预约或占用。</div>');
+      ? '<div class="field"><label>状态</label><select id="sfStatus"><option value="free"' + (s.status === 'free' ? ' selected' : '') + '>空闲</option><option value="maintenance"' + (s.status === 'maintenance' ? ' selected' : '') + '>维护中</option></select></div>'
+      : '');
   state.editing.space = space || null;
   openModal({
     title: isEdit ? '编辑车位 ' + esc(s.space_no) : '新增车位',
@@ -1089,8 +1089,7 @@ function spaceFormModal(space) {
     onOk: async () => {
       const payload = {
         zone_id: Number($('#sfZone').value),
-        floor_level: Number($('#sfFloor').value),
-        space_no: $('#sfNo').value.trim(),
+        space_sequence: $('#sfNo').value.trim(),
         space_type: $('#sfType').value,
         hourly_rate: Number($('#sfRate').value),
       };
@@ -1099,10 +1098,10 @@ function spaceFormModal(space) {
           payload.status = $('#sfStatus').value;
           payload.version = Number(space.version);
           await api('/api/admin/spaces/' + space.space_id, { method: 'PUT', body: payload });
-          toast('车位信息已更新');
+          showNotice('车位信息已更新');
         } else {
           await api('/api/admin/spaces', { method: 'POST', body: payload });
-          toast('车位已新增');
+          showNotice('车位已新增');
         }
         closeModal();
         loadAdminSpaces();
@@ -1111,6 +1110,14 @@ function spaceFormModal(space) {
       }
     },
   });
+  const updatePreview = () => {
+    const zone = state.zones.find(z => Number(z.zone_id) === Number($('#sfZone').value));
+    $('#sfNo').placeholder = String(zone?.next_sequence || 1);
+  };
+  $('#sfZone').addEventListener('change', updatePreview);
+  $('#sfNo').addEventListener('input', updatePreview);
+  updatePreview();
+
 }
 
 function toggleMaintenance(spaceId) {
@@ -1126,10 +1133,10 @@ function toggleMaintenance(spaceId) {
       try {
         await api('/api/admin/spaces/' + s.space_id, {
           method: 'PUT',
-          body: { zone_id: s.zone_id, floor_level: s.floor_level, space_no: s.space_no, space_type: s.space_type, hourly_rate: s.hourly_rate, status: target, version: s.version },
+          body: { zone_id: s.zone_id, space_no: s.space_no, space_type: s.space_type, hourly_rate: s.hourly_rate, status: target, version: s.version },
         });
         closeModal();
-        toast('操作成功');
+        showNotice('操作成功');
         loadAdminSpaces();
       } catch (e) { if (e.status === 409) { closeModal(); loadAdminSpaces(); } }
     },
@@ -1148,7 +1155,7 @@ function renderAdminZones() {
   const list = state.admin.zones || [];
   const rows = list.map((z) =>
     '<tr><td class="strong">' + esc(z.zone_name) + '<div class="muted" style="font-size:12px;margin-top:4px">' +
-      ((state.zones.find(zone => Number(zone.zone_id) === Number(z.zone_id))?.floors || []).map(f => floorLabel(f.floor_level) + '（' + f.total_cnt + ' 个）').join(' / ') || '尚未分配车位') + '</div></td><td class="muted">' + esc(z.location_desc || '—') + '</td>' +
+      (floorLabel(state.zones.find(zone => Number(zone.zone_id) === Number(z.zone_id))?.floor_level || 0) + ' · ' + z.total_cnt + ' 个车位') + '</div></td><td class="muted">' + esc(z.location_desc || '—') + '</td>' +
       '<td class="num">' + z.total_cnt + '</td><td class="num" style="color:var(--brand);font-weight:700">' + z.free_cnt + '</td>' +
       '<td class="num">' + z.reserved_cnt + '</td><td class="num">' + z.occupied_cnt + '</td><td class="num">' + z.maintenance_cnt + '</td>' +
       '<td><div class="actions"><button class="btn xs" data-act="edit-zone" data-id="' + z.zone_id + '">编辑</button>' +
@@ -1160,20 +1167,21 @@ function renderAdminZones() {
 }
 
 function zoneModal(zone) {
-  const z = zone ? (state.zones.find((x) => Number(x.zone_id) === Number(zone)) || {}) : { zone_name: '', location_desc: '' };
+  const z = zone ? (state.zones.find((x) => Number(x.zone_id) === Number(zone)) || {}) : { zone_name: '', location_desc: '', floor_level: 0 };
   const isEdit = !!zone;
   openModal({
     title: isEdit ? '编辑区域' : '新增区域',
     body: '<div class="field"><label>区域名称</label><input type="text" id="zfName" maxlength="30" value="' + esc(z.zone_name) + '" required placeholder="如 E区·北门停车场"></div>' +
-      '<div class="field"><label>位置描述</label><input type="text" id="zfDesc" maxlength="100" value="' + esc(z.location_desc || '') + '" placeholder="如 北门西侧"></div><div class="modal-note">区域将自动加入车位分布；没有车位时显示空区域。新增车位时指定楼层，同一区域可覆盖多个楼层，无需手动绘图。</div>',
+      '<div class="field"><label>所属楼层</label><input type="number" id="zfFloor" min="-20" max="100" step="1" value="' + Number(z.floor_level || 0) + '" required><p class="form-hint">0 为地面，-1 为地下一层，1 为地上一层。</p></div>' +
+      '<div class="field"><label>位置描述</label><input type="text" id="zfDesc" maxlength="100" value="' + esc(z.location_desc || '') + '" placeholder="如 北门西侧"></div>',
     foot: '<button type="button" class="btn" data-act="close-modal">取消</button><button type="submit" class="btn primary">' + (isEdit ? '保存' : '新增') + '</button>',
     onOk: async () => {
-      const payload = { zone_name: $('#zfName').value.trim(), location_desc: $('#zfDesc').value.trim() };
+      const payload = { zone_name: $('#zfName').value.trim(), location_desc: $('#zfDesc').value.trim(), floor_level: Number($('#zfFloor').value) };
       try {
         if (isEdit) await api('/api/admin/zones/' + z.zone_id, { method: 'PUT', body: payload });
         else await api('/api/admin/zones', { method: 'POST', body: payload });
         closeModal();
-        toast(isEdit ? '区域已更新' : '区域已新增');
+        showNotice(isEdit ? '区域已更新' : '区域已新增');
         state.zones = [];
         loadAdminZones();
       } catch (e) { /* ignore */ }
@@ -1223,7 +1231,7 @@ function userModal(userId) {
       try {
         await api('/api/admin/users/' + u.user_id, { method: 'PUT', body: { role: $('#ufRole').value, status: Number($('#ufStatus').value), credit_score: Number($('#ufCredit').value) } });
         closeModal();
-        toast('用户信息已更新');
+        showNotice('用户信息已更新');
         loadAdminUsers();
       } catch (e) { /* ignore */ }
     },
@@ -1269,7 +1277,7 @@ async function loadAdminRecords() {
       '<td><span class="pill ' + r.status + '">' + REC_STATUS[r.status] + '</span> ' + (r.status === 'finished' ? '<span class="pill ' + r.pay_status + '">' + PAY_STATUS[r.pay_status] + '</span>' : '') + '</td>' +
       '<td class="muted">' + (r.res_id ? '#' + r.res_id : '—') + '</td></tr>').join('');
   $('#view').innerHTML =
-    '<div class="card"><div class="card-head"><div><h3>全部停车记录（' + d.list.length + ' 条）</h3><div class="sub">费用、时长由触发器计算，记录结束后不可修改（触发器保护）</div></div>' +
+    '<div class="card"><div class="card-head"><div><h3>全部停车记录（' + d.list.length + ' 条）</h3></div>' +
       '<div class="toolbar"><select data-filter="rec_status"><option value="">全部状态</option>' +
         Object.entries(REC_STATUS).map(([k, v]) => '<option value="' + k + '"' + (status === k ? ' selected' : '') + '>' + v + '</option>').join('') +
       '</select><button class="btn sm" data-act="refresh">刷新</button></div></div>' +
@@ -1291,7 +1299,7 @@ async function loadAdminLogs() {
       '<td>' + esc(l.detail) + '</td></tr>').join('');
   const opts = '<option value="">全部动作</option>' + d.actions.map((a) => '<option value="' + a.action_type + '"' + (action === a.action_type ? ' selected' : '') + '>' + (ACTION_LABEL[a.action_type] || a.action_type) + ' (' + a.cnt + ')</option>').join('');
   $('#view').innerHTML =
-    '<div class="card"><div class="card-head"><div><h3>操作日志（最近 ' + d.list.length + ' 条）</h3><div class="sub">由 12 个触发器自动写入 operation_log，应用账号仅可读、不可改删</div></div>' +
+    '<div class="card"><div class="card-head"><div><h3>操作日志（最近 ' + d.list.length + ' 条）</h3></div>' +
       '<div class="toolbar"><select data-filter="log_action">' + opts + '</select><button class="btn sm" data-act="refresh">刷新</button></div></div>' +
       (d.list.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>#</th><th>时间</th><th>动作</th><th>用户</th><th>数据库执行者</th><th>详情</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">暂无日志</div>') + '</div>';
 }
@@ -1390,20 +1398,20 @@ function startTicker() {
 }
 
 function showHelpModal() {
-  const isAdmin = state.user && state.user.role === 'admin';
+  const isAdmin = PORTAL === 'admin' || (state.user && state.user.role === 'admin');
   const steps = isAdmin ? [
     ['管理员登录', '点击演示账号 <b>管理员 admin</b> 快速填入（密码 <code>123456</code>）。'],
-    ['维护基础数据', '在「区域管理」「车位管理」新增/编辑区域与车位，维护中的车位不开放预约；「用户管理」可调整角色、启用状态、信用分或重置密码。'],
+    ['维护基础数据', '先在「区域管理」设置区域楼层，再在「车位管理」选择区域、填写数字序号；车位自动继承楼层，维护中的车位不开放预约；「用户管理」可调整角色、启用状态、信用分或重置密码。'],
     ['跟踪业务记录', '「预约记录」「停车记录」「操作日志」展示全部用户数据，日志由触发器自动写入。'],
     ['查看数据库与备份', '「数据库对象与权限」可查看表、视图、存储过程、触发器、事件和账号授权，点击「立即备份数据库」导出到 <code>backup/backups</code>。'],
     ['个人资料', '在「个人资料」可修改本人真实姓名、手机号和登录密码（需验证原密码）。'],
-    ['异常与恢复', '「手动处理过期预约」可立刻清理超时预约；恢复数据可执行 <code>.\\backup\\restore.ps1</code>（默认恢复最新备份，会覆盖同名对象）。'],
+    ['异常与恢复', '「手动处理过期预约」可立刻清理超时预约；恢复数据可执行 <code>.\\backup\\restore.ps1</code>（先核对目标实例和指定备份文件，恢复会覆盖同名对象）。'],
   ] : [
-    ['登录或注册', '登录页可点演示账号一键填入（密码均为 <code>123456</code>）：<b>admin</b> 为管理员，<b>user1~user6</b> 为车主；也可切换「注册车主账号」自行注册。'],
+    ['登录或注册', '车主入口可使用 <b>user1~user6</b> 演示账号（密码 <code>123456</code>），或切换「注册车主」注册；管理员请使用独立的管理员入口。每个标签页独立登录。'],
     ['先绑定车辆', '在「我的车辆」点「＋ 绑定车辆」，填写车牌号、车辆类型与品牌（最多 5 辆）。预约与入场都需要选择已绑定车辆。'],
     ['查看车位并预约', '在「车位总览」筛选绿色<b>空闲</b>车位并点「预约」，选择车辆与保留时长；车位变为<b>已预约</b>，并显示保留倒计时。'],
     ['凭预约入场', '在「我的预约」或首页横幅点「立即入场占用」，须使用预约时绑定的同一辆车；也可在空闲车位直接点「占用」临时停车。'],
-    ['离场结算', '在「我的停车」查看实时预估费用，点「离场结算」并确认，触发器自动计算最终时长与费用并释放车位。'],
+    ['离场结算', '在「我的停车」查看实时预估费用，点「离场结算」并确认，系统完成结算并释放车位。'],
     ['个人资料', '在「个人资料」可修改本人真实姓名、手机号和登录密码（需验证原密码）。'],
   ];
   let body =
@@ -1451,14 +1459,14 @@ function loadProfile() {
         '<div class="muted">登录名 <span class="mono">' + esc(u.username || '') + '</span> · 注册于 ' + esc(u.created_at || '—') + '</div></div>' +
       '<span class="pill ' + (Number(u.credit_score) < 80 ? 'warn' : 'free') + '">信用分 ' + esc(u.credit_score) + '</span></div>' +
     '<div class="obj-grid">' +
-      '<div class="card"><div class="card-head"><div><h3>基本资料</h3><div class="sub">修改后立即生效，顶部用户信息同步更新</div></div></div>' +
+      '<div class="card"><div class="card-head"><div><h3>基本资料</h3></div></div>' +
         '<form id="profileForm" class="modal-body" style="padding:18px 22px 22px">' +
           '<div class="field"><label>登录名（不可修改）</label><input type="text" value="' + esc(u.username || '') + '" disabled></div>' +
           '<div class="field"><label>真实姓名</label><input type="text" id="pfRealName" value="' + esc(u.real_name || '') + '" maxlength="30" required></div>' +
-          '<div class="field"><label>手机号</label>' + privateInput('pfPhone', u.phone || '', 'phone', '/api/me/private', true) + '<p class="form-hint">点击眼睛查看或修改手机号，再次点击隐藏；隐藏后仍可保存修改。</p></div>' +
+          '<div class="field"><label>手机号</label>' + privateInput('pfPhone', u.phone || '', 'phone', '/api/me/private', true) + '</div>' +
           '<div style="display:flex;justify-content:flex-end;margin-top:4px"><button type="submit" class="btn primary">保存资料</button></div>' +
         '</form></div>' +
-      '<div class="card"><div class="card-head"><div><h3>修改密码</h3><div class="sub">密码使用随机盐 + SHA-256 摘要保存，数据库中不存明文</div></div></div>' +
+      '<div class="card"><div class="card-head"><div><h3>修改密码</h3></div></div>' +
         '<form id="pwdForm" class="modal-body" style="padding:18px 22px 22px">' +
           '<div class="field"><label>原密码</label><input type="password" id="pfOldPwd" required placeholder="请输入当前密码"></div>' +
           '<div class="field"><label>新密码</label><input type="password" id="pfNewPwd" required placeholder="不少于 6 位"></div>' +
@@ -1480,14 +1488,14 @@ function loadProfile() {
       state.user = d.user;
       $('#userName').textContent = d.user.real_name + '（' + d.user.username + '）';
       $('#avatar').textContent = (d.user.real_name || d.user.username || 'U').slice(0, 1);
-      toast('个人资料已保存');
+      showNotice('个人资料已保存');
       loadProfile();
-    } catch (err) { /* toast 已提示 */ }
+    } catch (err) { /* showNotice 已提示 */ }
   });
   $('#pwdForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const newPwd = $('#pfNewPwd').value;
-    if (newPwd !== $('#pfNewPwd2').value) return toast('两次输入的新密码不一致', 'warn');
+    if (newPwd !== $('#pfNewPwd2').value) return showNotice('两次输入的新密码不一致', 'warn');
     try {
       let phone = privateInputValue($('#pfPhone'));
       if (!/^1[3-9]\d{9}$/.test(phone) && phone === maskPhone(u.phone)) {
@@ -1503,12 +1511,12 @@ function loadProfile() {
         },
       });
       state.user = d.user;
-      toast('密码已更新，请使用新密码登录');
+      showNotice('密码已更新，请使用新密码登录');
       $('#pfOldPwd').value = '';
       $('#pfNewPwd').value = '';
       $('#pfNewPwd2').value = '';
       loadProfile();
-    } catch (err) { /* toast 已提示 */ }
+    } catch (err) { /* showNotice 已提示 */ }
   });
 }
 
@@ -1583,10 +1591,10 @@ const ACTIONS = {
   'edit-vehicle': (el) => { const v = state.vehicles.find((x) => Number(x.vehicle_id) === Number(el.dataset.id)); if (v) vehicleModal(v); },
   'del-vehicle': (el) => confirmModal({
     title: '删除车辆',
-    html: '确定删除车辆 <b>' + esc(el.dataset.plate) + '</b> 吗？<br>该操作通过存储过程 <span class="mono">sp_delete_vehicle</span> 执行（应用账号本身没有 DELETE 权限）。',
+    html: '确定删除车辆 <b>' + esc(el.dataset.plate) + '</b> 吗？',
     okText: '确认删除', okClass: 'danger',
     onOk: async () => {
-      try { await api('/api/vehicles/' + el.dataset.id, { method: 'DELETE' }); closeModal(); toast('车辆已删除'); loadVehicles(); }
+      try { await api('/api/vehicles/' + el.dataset.id, { method: 'DELETE' }); closeModal(); showNotice('车辆已删除'); loadVehicles(); }
       catch (e) { closeModal(); }
     },
   }),
@@ -1601,7 +1609,7 @@ const ACTIONS = {
     html: '确定删除车位 <b>' + esc(el.dataset.no) + '</b> 吗？存在预约或停车记录的车位无法删除（可改为“维护”下架）。',
     okText: '确认删除', okClass: 'danger',
     onOk: async () => {
-      try { await api('/api/admin/spaces/' + el.dataset.id, { method: 'DELETE' }); closeModal(); toast('车位已删除'); loadAdminSpaces(); }
+      try { await api('/api/admin/spaces/' + el.dataset.id, { method: 'DELETE' }); closeModal(); showNotice('车位已删除'); loadAdminSpaces(); }
       catch (e) { closeModal(); }
     },
   }),
@@ -1614,7 +1622,7 @@ const ACTIONS = {
     html: '确定删除区域 <b>' + esc(el.dataset.name) + '</b> 吗？区域下仍有车位时会被拒绝。',
     okText: '确认删除', okClass: 'danger',
     onOk: async () => {
-      try { await api('/api/admin/zones/' + el.dataset.id, { method: 'DELETE' }); closeModal(); toast('区域已删除'); state.zones = []; loadAdminZones(); }
+      try { await api('/api/admin/zones/' + el.dataset.id, { method: 'DELETE' }); closeModal(); showNotice('区域已删除'); state.zones = []; loadAdminZones(); }
       catch (e) { closeModal(); }
     },
   }),
@@ -1626,17 +1634,17 @@ const ACTIONS = {
     html: '确定将用户 <b>' + esc(el.dataset.name) + '</b> 的密码重置为 <b>123456</b> 吗？会重新生成随机盐值。',
     okText: '确认重置',
     onOk: async () => {
-      try { await api('/api/admin/users/' + el.dataset.id + '/reset-password', { method: 'POST' }); closeModal(); toast('密码已重置为 123456'); }
+      try { await api('/api/admin/users/' + el.dataset.id + '/reset-password', { method: 'POST' }); closeModal(); showNotice('密码已重置为 123456'); }
       catch (e) { closeModal(); }
     },
   }),
 
   /* 管理员：数据库 */
   'expire-now': async () => {
-    try { const d = await api('/api/admin/expire-now', { method: 'POST' }); toast('已处理超时预约 ' + d.expired + ' 条'); reloadTab(); } catch (e) { /* ignore */ }
+    try { const d = await api('/api/admin/expire-now', { method: 'POST' }); showNotice('已处理超时预约 ' + d.expired + ' 条'); reloadTab(); } catch (e) { /* ignore */ }
   },
   'run-backup': async () => {
-    try { const d = await api('/api/admin/backup', { method: 'POST' }); toast('备份成功：' + d.file); loadAdminDb(); } catch (e) { /* ignore */ }
+    try { const d = await api('/api/admin/backup', { method: 'POST' }); showNotice('备份成功：' + d.file); loadAdminDb(); } catch (e) { /* ignore */ }
   },
 };
 
@@ -1699,7 +1707,6 @@ function fillDemoAccount(u) {
   $('#loginUsername').value = u;
   $('#loginPassword').value = '123456';
   $$('[data-demo]').forEach((b) => b.classList.toggle('active', b.dataset.demo === u));
-  toast('已填入演示账号 ' + u + '，点击「登录」即可进入');
   $('#loginPassword').focus();
 }
 window.fillDemoAccount = fillDemoAccount;
@@ -1712,12 +1719,11 @@ $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const username = $('#loginUsername').value.trim();
   const password = $('#loginPassword').value;
-  if (!username || !password) return toast('请输入用户名和密码', 'warn');
+  if (!username || !password) return showNotice('请输入用户名和密码', 'warn');
   try {
     const d = await api('/api/login', { method: 'POST', body: { username, password } });
-    toast('欢迎回来，' + d.user.real_name);
     showApp(d.user);
-  } catch (err) { /* toast 已提示 */ }
+  } catch (err) { /* showNotice 已提示 */ }
 });
 
 $('#registerForm').addEventListener('submit', async (e) => {
@@ -1728,17 +1734,17 @@ $('#registerForm').addEventListener('submit', async (e) => {
     phone: $('#regPhone').value.trim(),
     password: $('#regPassword').value,
   };
-  if (payload.password !== $('#regPassword2').value) return toast('两次输入的密码不一致', 'warn');
+  if (payload.password !== $('#regPassword2').value) return showNotice('两次输入的密码不一致', 'warn');
   try {
     await api('/api/register', { method: 'POST', body: payload });
-    toast('注册成功，请使用新账号登录');
+    showNotice('注册成功，请使用新账号登录');
     $$('.auth-tab[data-authtab]').forEach((t) => t.classList.toggle('active', t.dataset.authtab === 'login'));
     $('#loginForm').hidden = false;
     $('#registerForm').hidden = true;
     $('#loginUsername').value = payload.username;
     $('#loginPassword').value = '';
     $('#loginPassword').focus();
-  } catch (err) { /* toast 已提示 */ }
+  } catch (err) { /* showNotice 已提示 */ }
 });
 
 $('#logoutBtn').addEventListener('click', async () => {

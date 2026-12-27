@@ -897,6 +897,7 @@ END$$
 CREATE PROCEDURE sp_create_zone(
     IN  p_zone_name     VARCHAR(30),
     IN  p_location_desc VARCHAR(100),
+    IN  p_floor_level SMALLINT,
     OUT p_zone_id       INT UNSIGNED,
     OUT p_code          INT,
     OUT p_msg           VARCHAR(200)
@@ -908,7 +909,7 @@ BEGIN
     DECLARE EXIT HANDLER FOR 1062
     BEGIN
         ROLLBACK;
-        SET p_zone_id = NULL, p_code = 1, p_msg = '区域名称已存在';
+        SET p_zone_id = NULL, p_code = 1, p_msg = '区域名称或区域标识已存在';
     END;
     DECLARE EXIT HANDLER FOR SQLSTATE '45000'
     BEGIN
@@ -924,13 +925,17 @@ BEGIN
     END;
 
     SET p_zone_id = NULL, p_code = 0, p_msg = '';
+    IF p_floor_level IS NULL OR p_floor_level < -20 OR p_floor_level > 100 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域楼层必须在-20到100之间';
+    END IF;
     START TRANSACTION;
     IF p_zone_name IS NULL OR CHAR_LENGTH(TRIM(p_zone_name)) = 0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域名称不能为空';
     END IF;
-    INSERT INTO parking_zone(zone_name, location_desc)
-    VALUES (TRIM(p_zone_name), IFNULL(TRIM(p_location_desc), ''));
+    INSERT INTO parking_zone(zone_name, location_desc, floor_level)
+    VALUES (TRIM(p_zone_name), IFNULL(TRIM(p_location_desc), ''), p_floor_level);
     SET v_id = LAST_INSERT_ID();
+    UPDATE parking_zone SET zone_code = IFNULL(NULLIF(REPLACE(IFNULL(REGEXP_SUBSTR(UPPER(TRIM(p_zone_name)), '^[A-Z]{1,8}区'), ''), '区', ''), ''), CONCAT('Z', CONV(v_id,10,36))) WHERE zone_id=v_id;
     COMMIT;
     SET p_zone_id = v_id, p_code = 0, p_msg = '区域已新增';
 END$$
@@ -939,12 +944,14 @@ CREATE PROCEDURE sp_update_zone(
     IN  p_zone_id       INT UNSIGNED,
     IN  p_zone_name     VARCHAR(30),
     IN  p_location_desc VARCHAR(100),
+    IN  p_floor_level SMALLINT,
     OUT p_code          INT,
     OUT p_msg           VARCHAR(200)
 )
 BEGIN
     DECLARE v_err VARCHAR(500);
     DECLARE v_cnt INT;
+    DECLARE v_floor SMALLINT;
 
     DECLARE EXIT HANDLER FOR 1062
     BEGIN
@@ -965,12 +972,25 @@ BEGIN
     END;
 
     SET p_code = 0, p_msg = '';
+    IF p_floor_level IS NULL OR p_floor_level < -20 OR p_floor_level > 100 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域楼层必须在-20到100之间';
+    END IF;
     START TRANSACTION;
     IF p_zone_name IS NULL OR CHAR_LENGTH(TRIM(p_zone_name)) = 0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域名称不能为空';
     END IF;
+    SELECT floor_level INTO v_floor FROM parking_zone WHERE zone_id=p_zone_id FOR UPDATE;
+    IF v_floor IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域不存在';
+    END IF;
+    IF v_floor <> p_floor_level THEN
+        SELECT COUNT(*) INTO v_cnt FROM parking_space WHERE zone_id=p_zone_id AND status IN ('reserved','occupied');
+        IF v_cnt>0 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域存在已预约或占用车位，暂不能修改楼层';
+        END IF;
+    END IF;
     UPDATE parking_zone
-       SET zone_name = TRIM(p_zone_name), location_desc = IFNULL(TRIM(p_location_desc), '')
+       SET zone_name = TRIM(p_zone_name), location_desc = IFNULL(TRIM(p_location_desc), ''), floor_level=p_floor_level
      WHERE zone_id = p_zone_id;
     IF ROW_COUNT() = 0 THEN
         SELECT COUNT(*) INTO v_cnt FROM parking_zone WHERE zone_id = p_zone_id;
@@ -978,6 +998,7 @@ BEGIN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '区域不存在';
         END IF;
     END IF;
+    UPDATE parking_space SET floor_level=p_floor_level, version=version+1 WHERE zone_id=p_zone_id AND floor_level<>p_floor_level;
     COMMIT;
     SET p_code = 0, p_msg = '区域已更新';
 END$$
@@ -1037,6 +1058,7 @@ BEGIN
     DECLARE v_err VARCHAR(500);
     DECLARE v_no  VARCHAR(20);
     DECLARE v_digits VARCHAR(10);
+    DECLARE v_prefix VARCHAR(8);
     DECLARE v_id  INT UNSIGNED;
     DECLARE v_cnt INT;
 
@@ -1069,17 +1091,22 @@ BEGIN
     IF v_no IS NULL OR v_no = '' OR CHAR_LENGTH(v_no) > 10 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '车位编号不能为空且不超过 10 个字符';
     END IF;
-    IF v_no REGEXP '[0-9]+$' THEN
-        SET v_digits = CAST(CAST(REGEXP_SUBSTR(v_no, '[0-9]+$') AS UNSIGNED) AS CHAR);
-        SET v_no = CONCAT(REGEXP_REPLACE(v_no, '[0-9]+$', ''),
-                          LPAD(v_digits, GREATEST(2, CHAR_LENGTH(v_digits)), '0'));
-    END IF;
-    IF CHAR_LENGTH(v_no) > 10 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '规范化后的车位编号不能超过10个字符';
-    END IF;
     SELECT COUNT(*) INTO v_cnt FROM parking_zone WHERE zone_id = p_zone_id;
     IF v_cnt = 0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '所属区域不存在';
+    END IF;
+    SELECT zone_code, floor_level INTO v_prefix, p_floor_level FROM parking_zone WHERE zone_id=p_zone_id FOR UPDATE;
+    IF v_no REGEXP '^[0-9]+$' THEN
+        SET v_digits=v_no;
+    ELSEIF LEFT(v_no,CHAR_LENGTH(v_prefix)) <> v_prefix OR SUBSTRING(v_no,CHAR_LENGTH(v_prefix)+1) NOT REGEXP '^[0-9]+$' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '编号与所属区域不匹配，请只填写数字序号';
+    ELSE
+        SET v_digits=SUBSTRING(v_no,CHAR_LENGTH(v_prefix)+1);
+    END IF;
+    SET v_digits=CAST(CAST(v_digits AS UNSIGNED) AS CHAR);
+    SET v_no=CONCAT(v_prefix,LPAD(v_digits,GREATEST(2,CHAR_LENGTH(v_digits)),'0'));
+    IF CHAR_LENGTH(v_no)>10 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '完整车位编号不能超过10个字符';
     END IF;
     IF p_hourly_rate IS NULL OR p_hourly_rate < 0 OR p_hourly_rate > 9999 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '费率必须在 0~9999 元/小时之间';
@@ -1114,6 +1141,7 @@ BEGIN
     DECLARE v_old_status VARCHAR(20);
     DECLARE v_no         VARCHAR(20);
     DECLARE v_digits VARCHAR(10);
+    DECLARE v_prefix VARCHAR(8);
     DECLARE v_cnt        INT;
 
     DECLARE EXIT HANDLER FOR 1062
@@ -1156,17 +1184,22 @@ BEGIN
     IF v_no IS NULL OR v_no = '' OR CHAR_LENGTH(v_no) > 10 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '车位编号不能为空且不超过 10 个字符';
     END IF;
-    IF v_no REGEXP '[0-9]+$' THEN
-        SET v_digits = CAST(CAST(REGEXP_SUBSTR(v_no, '[0-9]+$') AS UNSIGNED) AS CHAR);
-        SET v_no = CONCAT(REGEXP_REPLACE(v_no, '[0-9]+$', ''),
-                          LPAD(v_digits, GREATEST(2, CHAR_LENGTH(v_digits)), '0'));
-    END IF;
-    IF CHAR_LENGTH(v_no) > 10 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '规范化后的车位编号不能超过10个字符';
-    END IF;
     SELECT COUNT(*) INTO v_cnt FROM parking_zone WHERE zone_id = p_zone_id;
     IF v_cnt = 0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '所属区域不存在';
+    END IF;
+    SELECT zone_code, floor_level INTO v_prefix, p_floor_level FROM parking_zone WHERE zone_id=p_zone_id FOR UPDATE;
+    IF v_no REGEXP '^[0-9]+$' THEN
+        SET v_digits=v_no;
+    ELSEIF LEFT(v_no,CHAR_LENGTH(v_prefix)) <> v_prefix OR SUBSTRING(v_no,CHAR_LENGTH(v_prefix)+1) NOT REGEXP '^[0-9]+$' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '编号与所属区域不匹配，请只填写数字序号';
+    ELSE
+        SET v_digits=SUBSTRING(v_no,CHAR_LENGTH(v_prefix)+1);
+    END IF;
+    SET v_digits=CAST(CAST(v_digits AS UNSIGNED) AS CHAR);
+    SET v_no=CONCAT(v_prefix,LPAD(v_digits,GREATEST(2,CHAR_LENGTH(v_digits)),'0'));
+    IF CHAR_LENGTH(v_no)>10 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '完整车位编号不能超过10个字符';
     END IF;
     IF p_hourly_rate IS NULL OR p_hourly_rate < 0 OR p_hourly_rate > 9999 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '费率必须在 0~9999 元/小时之间';
