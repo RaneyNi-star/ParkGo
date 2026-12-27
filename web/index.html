@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ParkGo · 智慧停车管理系统</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<!-- ============================ 登录 / 注册 ============================ -->
+<section id="loginView" class="login-wrap">
+  <div class="login-showcase">
+    <div class="showcase-nav">
+      <div class="hezo-brand">
+        <div class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="4" y="4" width="40" height="40" rx="12" fill="url(#lg)"/>
+            <path d="M14 31V17.5C14 16.12 15.12 15 16.5 15H27.5C30.54 15 33 17.46 33 20.5C33 23.54 30.54 26 27.5 26H19.5V31" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="35" cy="33" r="3.4" fill="#9EF3D8"/>
+            <defs><linearGradient id="lg" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#22C79B"/><stop offset="1" stop-color="#0E8A6D"/></linearGradient></defs>
+          </svg>
+        </div>
+        <div>
+          <div class="logo-title">ParkGo</div>
+          <div class="logo-sub">智慧停车管理系统</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="showcase-body">
+      <div class="showcase-head">
+        <span class="showcase-eyebrow"><i></i>PARKING MANAGEMENT</span>
+        <h1>车位状态实时同步，<br>停车流程一步到位</h1>
+        <p>从查看空闲车位到预约、入场与离场结算，一页掌握全场状态；后台统一管理区域、车位、账号与数据备份。</p>
+      </div>
+
+      <div class="showcase-board" aria-hidden="true">
+        <div class="board-head">
+          <div class="board-title">A 区 · 车位实时看板</div>
+          <span class="board-live"><i></i>实时更新</span>
+        </div>
+        <div class="board-stats">
+          <div><span>总车位</span><b>40</b></div>
+          <div><span>空闲</span><b class="c-free">24</b></div>
+          <div><span>已预约</span><b class="c-res">6</b></div>
+          <div><span>占用中</span><b class="c-occ">9</b></div>
+        </div>
+        <div class="grid-label">车位分布</div>
+        <div class="lot-row"><i class="s free"></i><i class="s free"></i><i class="s occ"></i><i class="s free"></i><i class="s res"></i><i class="s free"></i><i class="s free"></i><i class="s mnt"></i></div>
+        <div class="lot-row"><i class="s free"></i><i class="s res"></i><i class="s free"></i><i class="s free"></i><i class="s occ"></i><i class="s free"></i><i class="s free"></i><i class="s free"></i></div>
+        <div class="lot-row"><i class="s occ"></i><i class="s free"></i><i class="s free"></i><i class="s mnt"></i><i class="s free"></i><i class="s res"></i><i class="s free"></i><i class="s occ"></i></div>
+        <div class="lot-legend"><span><i class="dot free"></i>空闲</span><span><i class="dot res"></i>已预约</span><span><i class="dot occ"></i>占用中</span><span><i class="dot mnt"></i>维护中</span></div>
+      </div>
+
+      <div class="showcase-footer">
+        <div class="showcase-metric"><b>4</b><span>停车区域</span></div>
+        <div class="showcase-metric"><b>40</b><span>标准车位</span></div>
+        <div class="showcase-metric"><b>15<small>分钟</small></b><span>免费时长</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="login-panel">
+    <div class="auth-card">
+      <div class="auth-head">
+        <h2>欢迎回来</h2>
+        <p>登录后即可查看车位并完成预约、入场与结算</p>
+      </div>
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-authtab="login">登录</button>
+        <button type="button" class="auth-tab" data-authtab="register">注册车主</button>
+      </div>
+
+      <form id="loginForm" class="auth-form" autocomplete="off">
+        <div class="field">
+          <label>用户名</label>
+          <input type="text" id="loginUsername" placeholder="请输入用户名" required>
+        </div>
+        <div class="field">
+          <label>密码</label>
+          <input type="password" id="loginPassword" placeholder="请输入密码" required>
+        </div>
+        <button type="submit" class="btn primary block lg">登 录</button>
+        <div class="demo-box">
+          <div class="demo-title">演示账号（点击填入，密码均为 123456）</div>
+          <div class="demo-chips">
+            <button type="button" class="chip" data-demo="admin">管理员 admin</button>
+            <button type="button" class="chip" data-demo="user1">车主 user1 · 张伟</button>
+            <button type="button" class="chip" data-demo="user3">车主 user3 · 王强（停车中）</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="registerForm" class="auth-form" autocomplete="off" hidden>
+        <div class="field">
+          <label>用户名</label>
+          <input type="text" id="regUsername" placeholder="3~20 位字母、数字或下划线" required>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>真实姓名</label>
+            <input type="text" id="regRealName" placeholder="用于预约凭证" required>
+          </div>
+          <div class="field">
+            <label>手机号</label>
+            <input type="text" id="regPhone" placeholder="11 位手机号" maxlength="11" required>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>密码</label>
+            <input type="password" id="regPassword" placeholder="不少于 6 位" required>
+          </div>
+          <div class="field">
+            <label>确认密码</label>
+            <input type="password" id="regPassword2" placeholder="再次输入密码" required>
+          </div>
+        </div>
+        <button type="submit" class="btn primary block lg">注册并成为车主</button>
+        <p class="form-hint">密码使用随机盐 + SHA-256 摘要保存，数据库中不存明文。</p>
+      </form>
+
+      <button type="button" class="auth-help" data-help="1">第一次使用？查看操作指南 →</button>
+      <div class="portal-links"><a href="/">返回入口选择</a><a id="otherPortalLink" href="/" target="_blank" rel="noopener">打开另一角色 ↗</a></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 主应用 ============================ -->
+<div id="appView" class="app" hidden>
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="logo-mark sm" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="4" y="4" width="40" height="40" rx="12" fill="url(#lg2)"/>
+          <path d="M14 31V17.5C14 16.12 15.12 15 16.5 15H27.5C30.54 15 33 17.46 33 20.5C33 23.54 30.54 26 27.5 26H19.5V31" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="35" cy="33" r="3.4" fill="#9EF3D8"/>
+          <defs><linearGradient id="lg2" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#22C79B"/><stop offset="1" stop-color="#0E8A6D"/></linearGradient></defs>
+        </svg>
+      </div>
+      <div>
+        <div class="logo-title">ParkGo</div>
+        <div class="logo-sub">智慧停车管理系统</div>
+      </div>
+    </div>
+    <nav id="nav" class="nav"></nav>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="page-head">
+        <h1 id="pageTitle">车位总览</h1>
+        <p id="pageSub" class="muted"></p>
+      </div>
+      <div class="userbox">
+        <a class="btn ghost sm" id="portalTopLink" href="/" target="_blank" rel="noopener">入口选择 ↗</a>
+        <button type="button" class="btn ghost sm" data-help="1" title="查看系统使用说明" style="margin-right:4px">使用说明</button>
+        <div class="credit-pill" id="creditPill" hidden title="信用分：预约超时未入场每次扣 5 分"></div>
+        <div class="avatar" id="avatar">U</div>
+        <div class="user-meta">
+          <div class="user-name" id="userName">—</div>
+          <div class="user-role" id="userRole">—</div>
+        </div>
+        <div class="toolbar"><button class="btn ghost sm" id="logoutBtn" title="退出登录">退出</button></div>
+      </div>
+    </header>
+    <main id="view" class="view"></main>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root"></div>
+
+<script src="/js/app.js"></script>
+<script src="/js/ai_assistant.js"></script>
+</body>
+</html>

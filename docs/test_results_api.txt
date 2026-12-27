@@ -1,0 +1,48 @@
+[PASS] 未登录访问返回 401 {"message":"请先登录（或账号已被禁用）","ok":false}
+
+[PASS] 错误密码返回 401 
+[PASS] user2 登录 {"created_at": "2026-12-25 10:37:03", "credit_score": 100, "phone": "13811110002", "real_name": "李娜", "role": "owner", "status": 1, "user_id": 3, "username": "user2"}
+  summary: {'free_cnt': 37, 'free_rate': 92.5, 'maintenance_cnt': 1, 'occupied_cnt': 1, 'reserved_cnt': 1, 'total_cnt': 40}
+[PASS] 剩余车位查询 
+[PASS] 车位列表返回 40 条 
+  目标车位: A01 1
+[PASS] 存储过程 sp_get_free_spaces 
+[PASS] 我的车辆 ['鄂A88888']
+[PASS] 预约车位成功 预约成功，已为您保留 30 分钟
+[PASS] 同一车位被预约后他人不可再预约 手慢了，该车位刚刚被预约或占用，请选择其他车位
+[PASS] 有预约时占用其他车位被拒绝 您已预约了车位 #1，请前往该车位入场或先取消预约
+[PASS] 凭预约入场占用成功 已核销预约并成功入场，车位已占用
+[PASS] 预约状态变为已核销 
+[PASS] 我的停车显示在停记录 0.0
+[PASS] 车位状态为 occupied 
+[PASS] 离场结算成功 离场成功，停车 1 分钟，应付 0.00 元（已支付）
+[PASS] 离场后车位恢复空闲 
+[PASS] 重复离场被拒绝 该记录已结算，不能重复离场
+[PASS] 新增车辆 车辆绑定成功
+[PASS] 非法车牌被触发器拒绝 车牌号格式不正确（示例：鄂A12345 或 鄂AD12345）
+[PASS] 修改车辆 
+[PASS] 删除车辆（存储过程） 车辆已删除
+[PASS] 有记录的车辆不可删除 该车辆存在预约记录，不能删除
+[PASS] 车主访问管理接口返回 403 
+[PASS] 注册新用户 注册成功，请登录
+[PASS] 重复用户名注册被拒绝 用户名已被注册，请更换
+[PASS] 新用户登录 
+[PASS] 管理员概览 {'fee': 15.0, 'order_cnt': 2}
+[PASS] 营收统计存储过程 [{'avg_fee': 4.5, 'avg_minutes': 20.0, 'order_cnt': 1, 'stat_date': '2026-12-22', 'total_fee': 4.5, 'total_hours': 0.3333}, {'avg_fee': 5.0, 'avg_minutes': 50.0, 'order_cnt': 1, 'stat_date': '2026-12-23', 'total_fee': 5.0, 'total_hours': 0.8333}, {'avg_fee': 9.0, 'avg_minutes': 105.0, 'order_cnt': 2, 'stat_date': '2026-12-24', 'total_fee': 18.0, 'total_hours': 3.5}, {'avg_fee': 7.5, 'avg_minutes': 90.5, 'order_cnt': 2, 'stat_date': '2026-12-25', 'total_fee': 15.0, 'total_hours': 3.0167}]
+[PASS] 消费排行存储过程 
+[PASS] 用户列表 
+[PASS] 新增区域（存储过程） 区域已新增
+[PASS] 新增车位（存储过程） 车位 E01 已新增
+[PASS] 乐观锁冲突返回 409 乐观锁冲突：该车位刚被其他人修改过，请刷新列表后重试
+[PASS] 正确版本号更新车位 车位信息已更新
+[PASS] 删除车位（存储过程） 车位已删除
+[PASS] 删除区域（存储过程） 区域已删除
+[PASS] 有车位的区域不可删除 该区域下还有车位，请先删除或迁移车位
+[PASS] 操作日志 [{'action_type': 'SPACE_STATUS', 'cnt': 18}, {'action_type': 'OCCUPY', 'cnt': 7}, {'action_type': 'EXIT', 'cnt': 6}, {'action_type': 'RESERVE', 'cnt': 3}, {'action_type': 'EXPIRE', 'cnt': 1}, {'action_type': 'RES_USE', 'cnt': 1}]
+[PASS] 手动处理过期预约 已处理超时预约 0 条
+[PASS] 数据库对象读取 {'cur_user': 'root@localhost', 'db': 'parking_db', 'ev_scheduler': 'ON', 'iso': 'REPEATABLE-READ', 'ver': '9.3.0'}
+[PASS] 网页触发备份 备份成功：parking_db_20261225_103722.sql（104600 字节）
+[PASS] 备份列表 [{'file': 'parking_db_20261225_103722.sql', 'size': 104600, 'time': '2026-12-25 10:37:22'}]
+[PASS] 管理员取消他人预约 预约已取消，车位已释放
+
+==== 通过 43 项，失败 0 项 ====

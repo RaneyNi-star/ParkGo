@@ -1,0 +1,9 @@
+# 智慧停车管理系统（ParkGo）运行依赖
+# 安装： pip install -r requirements.txt
+Flask>=3.0
+PyMySQL>=1.1.0
+cryptography>=41.0.0
+requests>=2.31.0
+
+# 可选：仅前端 UI 自动化测试（tests/ui_test.py）需要，日常运行不必安装
+# playwright>=1.40.0

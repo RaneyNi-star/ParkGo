@@ -1,0 +1,13 @@
+config.json
+.env
+.env.*
+!.env.example
+start.bat
+__pycache__/
+*.pyc
+.venv/
+server/.runtime/
+backup/backups/
+backup/layout_before_*.json
+*.log
+docs/答辩PPT/

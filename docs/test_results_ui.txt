@@ -1,0 +1,48 @@
+[STEP] 打开登录页
+   screenshot: 01_login.png
+[STEP] 车主 user4 登录
+   车位格子数量: 40
+   screenshot: 02_owner_spaces.png
+[STEP] 点击空闲车位的“预约”按钮
+   screenshot: 03_reserve_modal.png
+[STEP] 确认预约
+   预约提示: 预约成功！预约单号 3，已为您保留 60 分钟
+   screenshot: 04_after_reserve.png
+[STEP] 进入“我的预约”
+   screenshot: 05_my_reservations.png
+[STEP] 点击“立即入场占用”并确认
+   当前页面标题: 我的停车
+   screenshot: 06_my_parking.png
+[STEP] 点击“离场结算”并确认
+   screenshot: 07_exit_modal.png
+   结算提示: 离场成功，停车 1 分钟，应付 0.00 元（已支付）
+   screenshot: 08_after_exit.png
+[STEP] 进入“我的车辆”并打开绑定车辆弹窗
+   screenshot: 09_vehicles.png
+   screenshot: 10_vehicle_modal.png
+   车辆卡片数: 1
+   screenshot: 11_vehicles_after_add.png
+[STEP] 退出并以 admin 登录
+   screenshot: 12_admin_dashboard.png
+[STEP] 管理员：车位管理
+   screenshot: 13_admin_spaces.png
+[STEP] 管理员：打开编辑车位弹窗
+   screenshot: 14_admin_space_edit_modal.png
+[STEP] 管理员：区域管理
+   screenshot: 15_admin_zones.png
+[STEP] 管理员：用户管理
+   screenshot: 16_admin_users.png
+[STEP] 管理员：预约记录
+   screenshot: 17_admin_reservations.png
+[STEP] 管理员：停车记录
+   screenshot: 18_admin_records.png
+[STEP] 管理员：操作日志
+   screenshot: 19_admin_logs.png
+[STEP] 管理员：数据库对象与权限
+   screenshot: 20_admin_db_objects.png
+[STEP] 退出并查看注册表单
+   screenshot: 21_register.png
+
+===== 控制台错误 / 页面异常 =====
+   console.error: Failed to load resource: the server responded with a status of 401 (UNAUTHORIZED)
+完成步骤数: 18
