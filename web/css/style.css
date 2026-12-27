@@ -450,11 +450,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 .fee-preview { display: flex; align-items: baseline; justify-content: space-between; background: var(--brand-soft); border-radius: 12px; padding: 12px 15px; }
 .fee-preview .lbl { font-size: 13.5px; color: #0b6b55; font-weight: 600; }
 .fee-preview .val { font-size: 26px; font-weight: 800; color: var(--brand); font-variant-numeric: tabular-nums; }
-.radio-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.radio-cards label { position: relative; }
-.radio-cards input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
-.radio-cards span { display: block; text-align: center; padding: 8px 4px; border-radius: 10px; border: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--ink-2); cursor: pointer; transition: all .15s; }
-.radio-cards input:checked + span { border-color: var(--brand-2); background: var(--brand-soft); color: #0b6b55; box-shadow: 0 0 0 2px rgba(18, 163, 127, .16); }
 .vehicle-pick { display: grid; gap: 8px; max-height: 210px; overflow-y: auto; }
 .vehicle-opt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--line); cursor: pointer; transition: all .15s; }
 .vehicle-opt:hover { border-color: #c9d5e3; background: #f8fafc; }

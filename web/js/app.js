@@ -636,16 +636,14 @@ function openRecommendReserveModal(idx) {
       '<div class="rec-modal-facts"><span>' + (SPACE_TYPE[rec.space_type] || '') + '</span><span>' + money(rec.hourly_rate) + '/小时</span>' +
         '<span>当前空闲 ' + rec.free_cnt + '/' + rec.total_cnt + '</span></div>' +
     '</div>' +
-    '<div class="modal-note">已由智能推荐为你选中该车位，直接确认即可完成预约；也可以更换车辆或保留时长。</div>' +
+    '<div class="modal-note">已由智能推荐为你选中该车位，确认车辆即可完成预约（所有新预约统一保留 30 分钟，须在 30 分钟内入场）；也可以更换车辆。</div>' +
     '<div class="field"><label>预约车辆</label><div class="vehicle-pick">' +
       usable.map((v) =>
         '<label class="vehicle-opt"><input type="radio" name="recVehicle" value="' + v.vehicle_id + '"' + (Number(v.vehicle_id) === defaultVid ? ' checked' : '') + '>' +
         '<span class="vp-plate">' + privateText(v.plate_no, 'plate_no', '/api/vehicles/' + v.vehicle_id + '/private') + '</span><span class="tag ' + v.vehicle_type + '">' + VEH_TYPE[v.vehicle_type] + '</span>' +
         '<span class="vp-info">' + esc(v.brand || '') + '</span></label>').join('') +
     '</div></div>' +
-    '<div class="field"><label>保留时长（超时未入场将自动过期并扣 5 分信用分）</label><div class="radio-cards">' +
-      [30, 60, 120, 180].map((m) => '<label><input type="radio" name="recHold" value="' + m + '"' + (m === Number(rec.hold_minutes || 60) ? ' checked' : '') + '><span>' + m + ' 分钟</span></label>').join('') +
-    '</div></div>';
+    '<div class="modal-note">预约后请在 <b>30 分钟内入场</b>，超时将取消预约并扣除 5 分信用分。</div>';
   openModal({
     title: '预约推荐车位 ' + esc(rec.space_no),
     sub: '智能推荐 · ' + esc(rec.zone_name),
@@ -655,11 +653,10 @@ function openRecommendReserveModal(idx) {
     onOk: async () => {
       const vehicleId = Number($('#modalRoot input[name=recVehicle]:checked')?.value);
       if (!vehicleId) return showNotice('请选择预约车辆', 'warn');
-      const hold = Number($('#modalRoot input[name=recHold]:checked')?.value || 60);
       try {
-        const data = await api('/api/reservations', { method: 'POST', body: { space_id: rec.space_id, vehicle_id: vehicleId, hold_minutes: hold } });
+        const data = await api('/api/reservations', { method: 'POST', body: { space_id: rec.space_id, vehicle_id: vehicleId } });
         closeModal();
-        showNotice('预约成功！预约单号 ' + data.res_id + '，已为您保留 ' + hold + ' 分钟');
+        showNotice('预约成功！预约单号 ' + data.res_id + '，请在30分钟内入场');
         refreshCredit();
         await loadRecommendation();
       } catch (e) {
@@ -727,7 +724,7 @@ function renderOwnerSpaces() {
   } else if (pending) {
     banner = '<div class="card card-pad" style="display:flex;align-items:center;gap:14px;border-left:4px solid var(--amber);background:linear-gradient(90deg,#fffaf0,#fff)">' +
       '<div style="flex:1"><b>您已预约 ' + esc(pending.space_no) + ' 车位</b>' +
-      '<span class="muted"> · 请在保留时间内入场，超时将自动过期并扣除 5 分信用分</span></div>' +
+      '<span class="muted"> · 请在预约后30分钟内入场，超时将自动过期并扣除 5 分信用分</span></div>' +
       '<button class="btn primary sm" data-act="enter-reserved" data-space="' + pending.space_id + '" data-vehicle="' + pending.vehicle_id + '" data-res="' + pending.res_id + '">立即入场占用 →</button></div>';
   }
 
@@ -876,10 +873,7 @@ async function openReserveModal(spaceId) {
         '<span class="vp-plate">' + privateText(v.plate_no, 'plate_no', '/api/vehicles/' + v.vehicle_id + '/private') + '</span><span class="tag ' + v.vehicle_type + '">' + VEH_TYPE[v.vehicle_type] + '</span>' +
         '<span class="vp-info">' + esc(v.brand || '') + '</span></label>').join('') +
     '</div></div>' +
-    '<div class="field"><label>保留时长（超时未入场将自动过期并扣 5 分信用分）</label>' +
-      '<div class="radio-cards">' +
-        [30, 60, 120, 180].map((m) => '<label><input type="radio" name="hold" value="' + m + '"' + (m === 60 ? ' checked' : '') + '><span>' + m + ' 分钟</span></label>').join('') +
-      '</div></div>';
+    '<div class="modal-note">预约后请在 <b>30 分钟内入场</b>，超时将取消预约并扣除 5 分信用分。</div>';
   openModal({
     title: '预约车位 ' + esc(sp.space_no),
     body,
@@ -887,11 +881,10 @@ async function openReserveModal(spaceId) {
           '<button type="submit" class="btn primary">确认预约</button>',
     onOk: async () => {
       const vehicleId = $('#modalRoot input[name=vehicle]:checked')?.value;
-      const hold = $('#modalRoot input[name=hold]:checked')?.value || 60;
       try {
-        const data = await api('/api/reservations', { method: 'POST', body: { space_id: sp.space_id, vehicle_id: Number(vehicleId), hold_minutes: Number(hold) } });
+        const data = await api('/api/reservations', { method: 'POST', body: { space_id: sp.space_id, vehicle_id: Number(vehicleId) } });
         closeModal();
-        showNotice('预约成功！预约单号 ' + data.res_id + '，已为您保留 ' + hold + ' 分钟');
+        showNotice('预约成功！预约单号 ' + data.res_id + '，请在30分钟内入场');
         refreshSpaces();
         refreshCredit();
       } catch (e) { /* showNotice 已提示 */ }
@@ -997,7 +990,7 @@ function renderMyReservations() {
   $('#view').innerHTML =
     (pendingCnt
       ? '<div class="card card-pad" style="display:flex;align-items:center;gap:12px;border-left:4px solid var(--amber);background:linear-gradient(90deg,#fffaf0,#fff)">' +
-        '<div style="flex:1"><b>您有 ' + pendingCnt + ' 个待使用的预约</b><span class="muted"> · 请在保留时间内前往对应车位并点击“立即入场占用”；超时将过期并扣 5 分信用分</span></div></div>'
+        '<div style="flex:1"><b>您有 ' + pendingCnt + ' 个待使用的预约</b><span class="muted"> · 请在预约后30分钟内前往对应车位并点击“立即入场占用”；超时将过期并扣 5 分信用分</span></div></div>'
       : '') +
     '<div class="card">' +
       '<div class="card-head"><div><h3>预约记录</h3><div class="sub">共 ' + list.length + ' 条</div></div>' +
@@ -1672,8 +1665,8 @@ function showHelpModal() {
   ] : [
     ['登录或注册', '车主入口可使用 <b>user1~user6</b> 演示账号（密码 <code>123456</code>），或切换「注册车主」注册；管理员请使用独立的管理员入口。每个标签页独立登录。'],
     ['先绑定车辆', '在「我的车辆」点「＋ 绑定车辆」，填写车牌号、车辆类型与品牌（最多 5 辆）。预约与入场都需要选择已绑定车辆。'],
-    ['直接智能推荐', '登录后默认进入「智能推荐」：系统按车型匹配（新能源车优先充电位）、历史偏好、实时余位与价格给出最佳推荐车位和备选方案，点「一键预约」确认车辆与保留时长即可；待使用预约或正在停车时会提示先处理。'],
-    ['想自己挑时再看详细车位', '在主推荐或导航点「查看详细车位」进入「车位总览」，可按区域、楼层、类型筛选绿色<b>空闲</b>车位并点「预约」；车位变为<b>已预约</b>并显示保留倒计时。'],
+['直接智能推荐', '登录后默认进入「智能推荐」：系统按车型匹配（新能源车优先充电位）、历史偏好、实时余位与价格给出最佳推荐车位和备选方案，点「一键预约」确认车辆即可（所有新预约统一保留 30 分钟，须在 30 分钟内入场）；待使用预约或正在停车时会提示先处理。'],
+    ['想自己挑时再看详细车位', '在主推荐或导航点「查看详细车位」进入「车位总览」，可按区域、楼层、类型筛选绿色<b>空闲</b>车位并点「预约」选择车辆，预约后须在 30 分钟内入场；车位变为<b>已预约</b>并显示保留倒计时。'],
     ['在地图上找车场', '「校区地图」按鉴湖校区底图标注各停车场：绿=充足、黄=较少、橙=紧张、红=已满，B1 为地下车库。点击地图标记可看实时余位与空闲车位号，直接点车位号预约，或「查看该区全部车位」。'],
     ['凭预约入场', '在「我的预约」或首页横幅点「立即入场占用」，须使用预约时绑定的同一辆车；也可在空闲车位直接点「占用」临时停车。'],
     ['离场结算', '在「我的停车」查看实时预估费用，点「离场结算」并确认，系统完成结算并释放车位。'],

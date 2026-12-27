@@ -679,7 +679,7 @@ def api_delete_vehicle(vid):
 # =====================================================================
 REC_WEIGHTS = {"fit": 40, "history": 20, "availability": 25, "price": 15}
 REC_HISTORY_DAYS = 180
-REC_HOLD_MINUTES = 60
+REC_HOLD_MINUTES = 30  # 预约入场时限统一固定 30 分钟（与 sp_reserve_space 一致）
 
 
 class RecInputError(Exception):
@@ -1016,16 +1016,11 @@ def api_reserve():
     data = request.get_json(silent=True) or {}
     space_id = data.get("space_id")
     vehicle_id = data.get("vehicle_id")
-    hold_minutes = data.get("hold_minutes") or 60
     if not space_id or not vehicle_id:
         return fail("请选择车位和车辆")
-    try:
-        hold_minutes = int(hold_minutes)
-    except (TypeError, ValueError):
-        return fail("保留时长必须为整数分钟")
     with DB() as db:
         outs, _ = db.call("sp_reserve_space",
-                          (g.user["user_id"], int(space_id), int(vehicle_id), hold_minutes),
+                          (g.user["user_id"], int(space_id), int(vehicle_id), 30),
                           ["res_id", "code", "msg"])
     resp, msg = proc_result(outs)
     if resp:
@@ -1602,7 +1597,7 @@ DEEPSEEK_SYSTEM_PROMPT = """你是 ParkGo 智慧停车管理系统的内置 AI �
 - 区域数量和车位数量以实时数据库为准，不应固定为演示初始数量；状态分：空闲(free)、已预约(reserved)、占用中(occupied)、维护中(maintenance)。
 - 计费规则：15 分钟内免费，超出部分按小时向上取整，具体费率按车位所属区域/类型设置，以离场时数据库触发器计算结果为准。
 - 智能推荐：车主端默认首页为“智能推荐”，系统按综合评分（车型与设施匹配 40 + 历史偏好 20 + 余位充足度 25 + 价格 15）直接给出最佳推荐车位和备选方案，可一键预约；只有想自己挑选时才进入“车位总览/校区地图”查看详细车位。待使用预约或正在停车时不能新建预约。
-- 预约：先绑定车辆（最多 5 辆）→ 在“智能推荐”直接一键预约，或到“车位总览”选空闲车位预约并选择保留时长 → 在“我的预约”凭同一辆车、同一车位入场；超时未入场由事件自动过期并扣 5 分信用分（初始 100，范围 0~150）。
+- 预约：先绑定车辆（最多 5 辆）→ 在“智能推荐”直接一键预约，或到“车位总览”选空闲车位预约（只需选择车辆，不提供保留时长选项），所有新预约统一保留30分钟，需在30分钟内入场 → 在“我的预约”凭同一辆车、同一车位入场；超时未入场由事件自动过期并扣 5 分信用分（初始 100，范围 0~150）。
 - 临时停车：空闲车位可直接点“占用”；离场在“我的停车”点“离场结算”，触发器自动计算时长与费用并释放车位。
 - 演示账号：admin / 123456（管理员），user1 ~ user6 / 123456（车主），密码均为 123456。
 - 管理员端：数据概览、区域/车位/用户管理、预约记录、停车记录、操作日志、数据库对象与权限、一键备份。

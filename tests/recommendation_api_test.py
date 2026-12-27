@@ -92,6 +92,7 @@ class RecommendationApiTests(unittest.TestCase):
         # 车型匹配 40 + 历史 0 + 余位 (60%*80 + 40%*100)*0.25 = 22 + 价格 15
         self.assertEqual(rec["breakdown"], {"fit": 40.0, "history": 0.0, "availability": 22.0, "price": 15.0})
         self.assertEqual(rec["score"], 77.0)
+        self.assertEqual(rec["hold_minutes"], 30)  # 与固定 30 分钟入场时限一致
         keys = [r["key"] for r in rec["reasons"]]
         self.assertEqual(keys, ["fit", "availability", "price"])
         self.assertIn("充电", rec["reasons"][0]["detail"])
