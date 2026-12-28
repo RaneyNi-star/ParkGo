@@ -50,14 +50,27 @@ MySQL 8.0+（InnoDB） · Python 3.12 · Flask · PyMySQL · HTML / CSS / JavaSc
 
 安装 Python 及 MySQL，并确保 mysql 客户端可用。
 
+首次拉取后，在项目根目录复制配置模板（已有 `config.json` 时跳过，避免覆盖本地配置）：
+
+```powershell
+Copy-Item config.example.json config.json
+```
+
+编辑 `config.json`：`admin_mysql.password` 填写本机 MySQL 管理员密码，`deepseek.api_key` 填写自己的 DeepSeek API Key（不使用 AI 助手可留空），`web.secret_key` 替换为自己的随机字符串。`app_mysql.password` 中的 `App@2026` 是 `database/04_users_privileges.sql` 创建的课程演示账号密码，已有数据库请按实际账号配置。其他地址和端口按需修改。
+
+`config.example.json` 只提供公开模板；真实的 `config.json` 已被 Git 忽略。环境变量（例如 `DEEPSEEK_API_KEY`、`PARKGO_ADMIN_PASSWORD`）优先于配置文件；修改后重启后端。
+
+首次初始化新数据库：
+
 ```powershell
 pip install -r requirements.txt
-$env:PARKGO_ADMIN_PASSWORD = "你的 MySQL 管理员密码"
 python server/init_db.py
 python server/app.py
 ```
 
 初始化会重建 parking_db，请在独立开发或演示环境执行。
+
+已有数据库只需配置后运行 `python server/app.py`；安装 SQL 定时快照请使用下文的 `python server/install_data_snapshots.py`。
 
 访问 http://127.0.0.1:5000。AI 助手可选配置 DEEPSEEK_API_KEY 环境变量。本地配置和真实密钥请勿提交到仓库。
 

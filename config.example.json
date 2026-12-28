@@ -1,0 +1,30 @@
+{
+  "admin_mysql": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "root",
+    "password": ""
+  },
+  "app_mysql": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "park_app",
+    "password": "App@2026",
+    "database": "parking_db"
+  },
+  "web": {
+    "host": "127.0.0.1",
+    "port": 5000,
+    "secret_key": "replace-with-your-own-random-secret"
+  },
+  "backup": {
+    "mysqldump": "",
+    "backup_dir": "backup/backups"
+  },
+  "deepseek": {
+    "api_key": "",
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "timeout": 30
+  }
+}
