@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 <#
 .SYNOPSIS
     智慧停车管理系统 · 数据库逻辑备份脚本（mysqldump）

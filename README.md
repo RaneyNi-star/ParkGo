@@ -10,7 +10,15 @@
 - **校区地图**：自绘武汉理工大学鉴湖校区示意底图（高德浅色矢量风格），现有 A–D 区按经纬度落点并实时显示空闲率，新增停车场只需填写经纬度（或在地图上点选）即可自动出现。
 - **AI 助手**：接入 DeepSeek，提供停车业务问答及操作指引，支持本地应答。
 - **数据保护**：密码加盐 SHA-256 哈希存储、敏感字段脱敏、角色授权、数据库备份与恢复。
-- **并发控制**：事务、行锁、版本号乐观锁、死锁处理及隔离级别实验。
+- **并发控制**：事务、行锁、版本号乐观锁、死锁处理；普通业务采用读已提交（RC），多次统计查询采用可重复读（RR）一致性事务，并提供隔离级别对比实验。
+
+### 按操作场景配置事务读取策略（答辩定位）
+
+`server/db.py` 的 `SCENARIO_ISOLATION` 定义 `business → READ COMMITTED`、`consistent_read → REPEATABLE READ`。`get_conn()` 通过 PyMySQL 的 `init_command` 在连接初始化时执行 `SET SESSION TRANSACTION ISOLATION LEVEL ...`。场景由服务端业务代码指定，与角色无关，不从请求参数读取。
+
+普通查询、身份核验、预约、入场、管理端编辑等使用默认 `DB()`（RC），业务写事务仍由存储过程管理。数据概览 `api_admin_overview()` 使用 `DB(scenario="consistent_read")`：以 RR 开启 `START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY`，同一连接查询车位、营收、用户和在停数据（含按需补充的手机号），成功提交，异常回滚，最后关闭连接。单条营收/消费统计继续使用默认 RC。SQL数据快照过程自行设置 RR 和一致性事务；数据库管理连接也显式使用 RR。
+
+RC 允许同一事务内后续普通查询看到其他事务新提交的数据；RR 的普通快照查询在同一事务中保持一致视图。自动提交的独立查询不共享快照，因此多查询概览显式开启事务。权限仍由角色校验负责，隔离级别不赋予执行优先权。预约、入场继续使用事务和行锁，车位编辑继续校验版本号。重启后端即可生效，无需迁移数据库。回归检查：`python -m unittest tests.scenario_isolation_test`。
 
 ## 技术栈
 
@@ -52,6 +60,55 @@ python server/app.py
 初始化会重建 parking_db，请在独立开发或演示环境执行。
 
 访问 http://127.0.0.1:5000。AI 助手可选配置 DEEPSEEK_API_KEY 环境变量。本地配置和真实密钥请勿提交到仓库。
+
+## 手动完整备份
+
+管理员在网页中点击“立即备份”，或手动执行 `backup/backup.ps1`，通过 mysqldump 导出数据库结构、数据、视图、存储过程、触发器和事件。SQL文件保存在 `backup/backups`，恢复使用 `backup/restore.ps1`。完整文件备份仅手动触发；自动备份使用下面的SQL数据快照。
+
+## SQL 定时数据快照（课程演示）
+
+`database/05_data_snapshots.sql` 提供纯 SQL 的自动数据快照：MySQL 事件 `parking_backup.ev_daily_data_snapshot` 每天01:00调用 `parking_backup.sp_create_data_snapshot`，在独立的 `parking_backup` 库保存七张业务表的数据。时间以事件安装连接的 MySQL 时区为准，首次计划从下一天开始；MySQL需运行且 `event_scheduler=ON`。MySQL事件不保证补跑停机期间错过的任务。已有数据库只需执行以下命令，无需重新初始化或重启后端：
+
+```powershell
+python server/install_data_snapshots.py
+```
+
+新初始化也会自动执行05脚本。重复安装会更新过程和事件，但保留快照历史和业务数据。SQL脚本不向 `park_app` 或只读角色授予快照库权限；使用安装时的管理账号演示以下SQL：
+
+```sql
+-- 手动生成一批快照（独立连接、无外层事务）
+CALL parking_backup.sp_create_data_snapshot(@snapshot_id);
+SELECT @snapshot_id;
+
+-- 查看历史批次、各表行数，不读取敏感字段
+SELECT * FROM parking_backup.snapshot_batch ORDER BY snapshot_id DESC;
+SELECT table_name, row_count
+FROM parking_backup.snapshot_table
+WHERE snapshot_id = @snapshot_id;
+
+-- 将一批车位JSON数据展开为普通查询结果
+SELECT t.*
+FROM parking_backup.snapshot_table s,
+JSON_TABLE(s.rows_json, '$[*]' COLUMNS (
+    space_id INT PATH '$.space_id',
+    space_no VARCHAR(10) PATH '$.space_no',
+    status VARCHAR(20) PATH '$.status',
+    hourly_rate DECIMAL(6,2) PATH '$.hourly_rate'
+)) AS t
+WHERE s.snapshot_id = @snapshot_id AND s.table_name = 'parking_space';
+
+-- 查看事件状态、最近执行时间及时区
+SELECT EVENT_NAME, STATUS, STARTS, LAST_EXECUTED, TIME_ZONE
+FROM information_schema.EVENTS
+WHERE EVENT_SCHEMA = 'parking_backup';
+-- 停用/重新启用SQL快照，不影响手动完整备份
+ALTER EVENT parking_backup.ev_daily_data_snapshot DISABLE;
+ALTER EVENT parking_backup.ev_daily_data_snapshot ENABLE;
+```
+
+快照过程使用RR一致性读取和事务，七张表全成功才提交，失败回滚并抛错；命名锁防止同时生成多批。每批保存七个JSON数组（含空表），原主键、全部当前字段和NULL均保留。`completed_at` 非空代表批次已完成；事件失败详情需查MySQL错误日志，`LAST_EXECUTED`只表示触发时间。业务表新增字段时应同步更新过程；每表整体聚合JSON，适用于本课程小规模数据，不用于大规模备份。可执行 `python -m unittest tests.data_snapshot_test`，在临时独立数据库验证完整性、空表、回滚和并发互斥。
+
+SQL快照只保存数据，不含原表DDL、视图、触发器等定义；与源库位于同一实例，不防整机或实例故障。当前不自动清理历史快照，也不直接覆盖业务数据；展示和对照可通过 `JSON_TABLE` 查询，完整恢复继续使用 `.sql` 文件和 `restore.ps1`。现有 mysqldump 仍仅导出 `parking_db`，不包含 `parking_backup` 历史；重装实例后可重新执行05脚本安装快照功能。
 
 ## 项目结构
 

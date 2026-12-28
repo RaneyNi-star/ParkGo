@@ -63,8 +63,17 @@ def load_config():
 CONFIG = load_config()
 
 
-def get_conn(database=None):
-    """新建一个数据库连接（autocommit=True：事务由存储过程内部显式控制）。"""
+SCENARIO_ISOLATION = {
+    "business": "READ COMMITTED",       # 普通查询、预约、入场、编辑等短事务
+    "consistent_read": "REPEATABLE READ",  # 同一快照中的多次统计查询
+}
+
+
+def get_conn(database=None, scenario="business"):
+    """按服务端操作场景初始化连接，与登录角色无关。业务事务由存储过程控制。"""
+    if scenario not in SCENARIO_ISOLATION:
+        raise ValueError("未知的事务操作场景")
+    isolation = SCENARIO_ISOLATION[scenario]
     app = CONFIG["app_mysql"]
     return pymysql.connect(
         host=app["host"],
@@ -76,6 +85,7 @@ def get_conn(database=None):
         autocommit=True,
         cursorclass=DictCursor,
         connect_timeout=5,
+        init_command="SET SESSION TRANSACTION ISOLATION LEVEL " + isolation,
     )
 
 
@@ -92,21 +102,36 @@ def get_admin_conn(database=None, dict_cursor=True):
         autocommit=True,
         cursorclass=DictCursor if dict_cursor else pymysql.cursors.Cursor,
         connect_timeout=5,
+        init_command="SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
     )
 
 
 class DB:
     """with DB() as db: db.query(...) / db.call(...)  简化连接生命周期管理。"""
 
+    def __init__(self, scenario="business"):
+        self.scenario = scenario
+
     def __enter__(self):
-        self.conn = get_conn()
+        self.conn = get_conn(scenario=self.scenario)
+        if self.scenario == "consistent_read":
+            try:
+                with self.conn.cursor() as cur:
+                    cur.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
+            except Exception:
+                self.conn.close()
+                raise
         return self
 
     def __exit__(self, exc_type, exc, tb):
         try:
+            if self.scenario == "consistent_read":
+                if exc_type is None:
+                    self.conn.commit()
+                else:
+                    self.conn.rollback()
+        finally:
             self.conn.close()
-        except Exception:
-            pass
         return False
 
     # ---------- 查询 ----------

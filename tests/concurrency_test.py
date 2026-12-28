@@ -376,8 +376,8 @@ def test_isolation_levels():
 
         # 恢复默认隔离级别（连接销毁即可），清理测试日志
         aexecute("DELETE FROM operation_log WHERE actor LIKE %s", (marker + "%",))
-        lines.append("说明：本系统默认隔离级别为 REPEATABLE READ，预约/占用在存储过程内用 SELECT ... FOR UPDATE "
-                     "当前读 + 行锁串行化冲突写入，因此不会出现“两个事务都读到空闲”的幻读/超卖；"
+        lines.append("说明：普通业务连接使用 READ COMMITTED，概览多查询统计使用 REPEATABLE READ 只读一致性事务；预约/占用在存储过程内用 SELECT ... FOR UPDATE "
+                     "当前读 + 行锁和锁后状态校验串行化冲突写入，防止车位超卖；"
                      "T4 的乐观锁则用于冲突概率低的管理端编辑。")
     finally:
         for conn in (a, b):

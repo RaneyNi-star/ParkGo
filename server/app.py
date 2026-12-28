@@ -1097,7 +1097,8 @@ def api_my_parking():
 @app.route("/api/admin/overview", methods=["GET"])
 @admin_required
 def api_admin_overview():
-    with DB() as db:
+    # 车位、营收、用户及在停数据必须在同一个 RR 只读事务中读取。
+    with DB(scenario="consistent_read") as db:
         zones = db.query("SELECT * FROM v_space_summary ORDER BY zone_id")
         total = {"total_cnt": 0, "free_cnt": 0, "reserved_cnt": 0, "occupied_cnt": 0, "maintenance_cnt": 0}
         for z in zones:
@@ -1117,8 +1118,7 @@ def api_admin_overview():
         if request.args.get("reveal") == "1" and active_parking:
             # 视图已对手机号脱敏；管理员按需查看明文时，单独补足当前在停车主手机号
             uids = tuple(sorted({int(r["user_id"]) for r in active_parking}))
-            with DB() as db2:
-                ph = db2.query("SELECT user_id, phone FROM sys_user WHERE user_id IN (%s)" % ",".join(["%s"] * len(uids)), uids)
+            ph = db.query("SELECT user_id, phone FROM sys_user WHERE user_id IN (%s)" % ",".join(["%s"] * len(uids)), uids)
             phone_map = {int(r["user_id"]): r["phone"] for r in ph}
             for r in active_parking:
                 r["phone"] = phone_map.get(int(r["user_id"]), r["phone"])

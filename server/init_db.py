@@ -3,14 +3,14 @@
 智慧停车管理系统 · 数据库一键初始化脚本
 
 用法（在项目根目录或任意目录执行均可）：
-    python server/init_db.py                       # 使用 config.json 里的 root 账号，依次执行 01~04 脚本
+    python server/init_db.py                       # 使用 config.json 里的 root 账号，依次执行 01~05 脚本
     python server/init_db.py --no-demo             # 不导入演示数据（03_seed_data.sql）
     python server/init_db.py --password 你的root密码  # 临时指定 MySQL root 密码
     python server/init_db.py --host 127.0.0.1 --port 3306 --user root
 
 脚本做的事：
     1. 自动寻找本机 mysql.exe 客户端；
-    2. 以 root 身份依次执行：01 建库建表 -> 02 触发器/存储过程/事件 -> 03 演示数据 -> 04 用户授权；
+    2. 以 root 身份依次执行：01 建库建表 -> 02 触发器/存储过程/事件 -> 03 演示数据 -> 04 用户授权 -> 05 SQL数据快照；
     3. 执行完成后打印各表行数、数据库对象数量和授权摘要。
 """
 import argparse
@@ -117,6 +117,7 @@ def main():
     if not args.no_demo:
         scripts.append("03_seed_data.sql")
     scripts.append("04_users_privileges.sql")
+    scripts.append("05_data_snapshots.sql")
 
     for name in scripts:
         path = os.path.join(SQL_DIR, name)
